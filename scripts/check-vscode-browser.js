@@ -20,7 +20,11 @@ const {chromium}=require(process.env.PORTFOLIOS_PLAYWRIGHT || 'playwright');
   await frame.locator('.monaco-editor textarea').first().waitFor({timeout:20000});
   await frame.locator('.view-lines').first().click({position:{x:100,y:10},force:true});await p.keyboard.press('Control+End');await p.keyboard.type(' saved via SystemFS');await p.keyboard.press('Control+s');
   await p.waitForFunction(async()=>(await readFilesystemRecordText(await SystemFS.readFile('/documents/editor-check.txt'))).includes('saved via SystemFS'),{},{timeout:15000});
-  assert.notEqual(await p.evaluate(()=>closeDesktopWindow('vscode')),false,'Editor save-all and close');
+  const [closed]=await Promise.all([
+   p.evaluate(()=>closeDesktopWindow('vscode')),
+   p.getByRole('button',{name:'Save and close',exact:true}).click()
+  ]);
+  assert.notEqual(closed,false,'Editor save-all and close');
   await p.evaluate(async()=>{await prepareProfileSwitch();setCurrentUser('private_codeB');await SystemFS.ensureDefaultFiles();});
   assert.equal(await p.evaluate(()=>SystemFS.readFile('/documents/editor-check.txt')),null,'Other account has no editor document');
   await p.evaluate(async()=>{setCurrentUser('private_codeA');await SystemFS.ensureDefaultFiles();await openDesktopWindow('vscode',{path:'/documents/editor-check.txt'});});

@@ -8,6 +8,7 @@
     let selectedSystemId = "nes";
     let currentItems = [];
     let activeGame = null;
+    const checkpoints = new Map();
     let runtimeMessageHandler = null;
     let unsubscribeFs = null;
     let unregisterAudio = null;
@@ -250,11 +251,14 @@
     }
 
     async function saveRomState(stateBuffer, screenshot) {
+        const game = activeGame;
+        const owner = window.state.currentUserId;
         if (!activeGame || !window.SystemFS) return;
         try {
             const saveDir = await ensureSavedRomDirectory(activeGame.system);
             if (!saveDir) return;
             const blob = await toBlob(stateBuffer, "application/octet-stream");
+            if (!blob.size || activeGame !== game || owner !== window.state.currentUserId) return false;
             const fileName = `${activeGame.baseName}.state`;
             const path = `${saveDir}/${fileName}`;
             await window.SystemFS.writeFile(
@@ -275,9 +279,11 @@
                     }
                 }
             );
+            if (game !== activeGame || owner !== window.state.currentUserId) return false;
             if (window.showDesktopToast) {
                 window.showDesktopToast(`Saved state: ${activeGame.record.name}`);
             }
+            return true;
         } catch (error) {
             console.error("PortfoliOS: Failed to save ROM state", error);
         }
@@ -315,6 +321,23 @@
         } catch (error) {
             console.error("PortfoliOS: Failed to save ROM battery data", error);
         }
+    }
+
+    function checkpointGame(windowEl) {
+        const game = activeGame;
+        const owner = window.state.currentUserId;
+        const requestId = crypto.randomUUID();
+        return new Promise(resolve => {
+            const finish = ok => {
+                clearTimeout(timer);
+                checkpoints.delete(requestId);
+                resolve(ok === true && game === activeGame && owner === window.state.currentUserId);
+            };
+            const timer = setTimeout(() => finish(false), 10000);
+            checkpoints.set(requestId, { game, owner, finish, timer });
+            if (!window.postMessageToIframe?.(windowEl.querySelector(".romplayer-frame"),
+                { source: "romplayer", type: "request-save-state", requestId })) finish(false);
+        });
     }
 
     function requestRomSave(windowEl) {
@@ -701,6 +724,19 @@
             setRuntimeState(windowEl, "ERROR", data.detail || "Runtime error.");
         } else if (data.type === "save-state" && activeGame) {
             const stateData = data.detail?.state;
+            const requestId = data.detail?.requestId;
+            if (requestId) {
+                const pending = checkpoints.get(requestId);
+                if (!pending) return;
+                clearTimeout(pending.timer);
+                checkpoints.delete(requestId);
+                if (!stateData || pending.game !== activeGame || pending.owner !== window.state.currentUserId) {
+                    pending.finish(false);
+                    return;
+                }
+                saveRomState(stateData).then(pending.finish, () => pending.finish(false));
+                return;
+            }
             if (stateData) {
                 saveRomState(stateData, data.detail?.screenshot);
             }
@@ -904,12 +940,17 @@
         onFocus: (windowEl) => {
             window.focusGameIframe?.(windowEl.querySelector(".romplayer-frame"));
         },
-        beforeClose: async (windowEl) => {
-            if (activeGame) {
-                requestRomSave(windowEl);
-                await new Promise((resolve) => setTimeout(resolve, 150));
+        beforeClose: async (windowEl, context = {}) => {
+            if (!activeGame) return true;
+            const game = activeGame;
+            const owner = window.state.currentUserId;
+            const saved = await checkpointGame(windowEl);
+            if (saved) {
+                context.verifyBeforeClose?.(() => activeGame === game && owner === window.state.currentUserId);
+                return true;
             }
-            return true;
+            if (context.autoSave || context.reason !== "close") return false;
+            return window.confirm("The game could not be saved. Close without saving this game?");
         },
         onClose: (windowEl) => {
             stopRuntime(windowEl);

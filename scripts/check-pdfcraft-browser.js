@@ -35,8 +35,16 @@ function fixture() {
   await page.locator('[data-pdf-status]').filter({hasText:'Editor ready'}).waitFor({timeout:30000,state:'attached'}).catch(async error=>{console.log(await page.locator('[data-pdf-status]').textContent(),await page.locator('iframe[title="PdfCraft PDF editor"]').getAttribute('src'));await page.screenshot({path:path.join(root,'.tmp/pdfcraft/failure.png')});throw error;});
   const iframe=page.locator('iframe[title="PdfCraft PDF editor"]');assert.equal(await iframe.getAttribute('sandbox'),'allow-scripts allow-downloads');
   assert.equal(await page.locator('[data-pdf-files]').count(),0);
-  await iframe.click({position:{x:100,y:20}});await page.locator('dialog.systemfs-browser').waitFor();
-  await page.locator('dialog [data-action=cancel]:last-child').click();await iframe.click({position:{x:100,y:20}});await page.locator('dialog.systemfs-browser').waitFor();
+  async function openPicker(){
+   const picker=page.locator('dialog.systemfs-browser');
+   for(let attempt=0;attempt<4 && !await picker.isVisible();attempt++){
+    await iframe.click({position:{x:100,y:20}});
+    await picker.waitFor({timeout:1500}).catch(()=>{});
+   }
+   await picker.waitFor({timeout:3000});
+  }
+  await openPicker();
+  await page.locator('dialog [data-action=cancel]:last-child').click();await page.locator('dialog.systemfs-browser').waitFor({state:'hidden'});await openPicker();
   await page.locator('dialog [data-upload]').setInputFiles({name:'original.pdf',mimeType:'application/pdf',buffer:fixture()});
   await page.locator('[data-pdf-status]').filter({hasText:'Opened original.pdf'}).waitFor({state:'attached'});
   await page.waitForTimeout(1500);await page.screenshot({path:path.join(root,'.tmp/pdfcraft/before-save.png')});
@@ -59,7 +67,14 @@ function fixture() {
   assert.equal(await page.evaluate(()=>runAppLifecycleHook('pdfcraft','beforeClose',getDesktopWindowElement('pdfcraft'),{reason:'profile-switch'})),false,'Open Save As dialog must veto profile switch without hanging');
   await page.locator('dialog [data-action=cancel]:last-child').click();
   await page.locator('[data-pdf-status]').filter({hasText:'Save cancelled'}).waitFor({state:'attached'});
-  assert(await page.locator('[data-pdf-retry]').isHidden(),'Cancelling is not a failed save');await iframe.click({position:{x:500,y:300}});await page.keyboard.press('Control+Shift+s');await page.locator('dialog h2').filter({hasText:'Save PDF As'}).waitFor();
+  assert(await page.locator('[data-pdf-retry]').isHidden(),'Cancelling is not a failed save');
+  const saveDialog=page.locator('dialog h2').filter({hasText:'Save PDF As'});
+  for(let attempt=0; attempt<4 && !await saveDialog.isVisible(); attempt++){
+   await iframe.click({position:{x:500,y:300}});
+   await page.keyboard.press('Control+Shift+s');
+   await saveDialog.waitFor({timeout:1800}).catch(()=>{});
+  }
+  await saveDialog.waitFor({timeout:3000});
   await page.locator('dialog [data-action=up]').click();await page.locator('dialog .systemfs-places [data-folder="/"]').click();await page.locator('dialog .systemfs-places [data-folder="/documents"]').click();
   await page.locator('dialog [data-new-folder]').fill('Exports');await page.locator('dialog [data-action=create-folder]').click();
   await page.locator('dialog [data-location]').filter({hasText:'Exports'}).waitFor();
@@ -71,15 +86,22 @@ function fixture() {
   await page.evaluate(()=>{const spoof=document.createElement('iframe');spoof.sandbox='allow-scripts';spoof.srcdoc='<script>parent.postMessage({type:"pdfcraft:save",name:"spoof.pdf",bytes:new ArrayBuffer(20)},"*")<\/script>';document.body.append(spoof);});
   await page.waitForTimeout(100);assert.equal(await page.evaluate(async()=>!!await SystemFS.readFile('/documents/PdfCraft/spoof.pdf')),false);
   await page.screenshot({path:path.join(root,'.tmp/pdfcraft/integrated.png')});
-  await page.evaluate(()=>window.closeDesktopWindow('pdfcraft'));
+  async function closePdf(){
+   const result=page.evaluate(()=>closeDesktopWindow('pdfcraft'));
+   const save=page.getByRole('button',{name:'Save and close',exact:true});
+   await page.waitForFunction(()=>document.querySelector('dialog [data-choice=save]') || !document.querySelector('iframe[title="PdfCraft PDF editor"]'));
+   if(await save.isVisible())await save.click();
+   assert.notEqual(await result,false);
+  }
+  await closePdf();
   assert.equal(await page.locator('iframe[title="PdfCraft PDF editor"]').count(),0);
   await page.evaluate(async()=>{await window.ensureAppLoaded('pdfcraft');await window.openDesktopWindow('pdfcraft');});
   await page.locator('[data-pdf-status]').filter({hasText:'Editor ready'}).waitFor({timeout:90000,state:'attached'});
-  await page.locator('iframe[title="PdfCraft PDF editor"]').click({position:{x:100,y:20}});await page.locator('dialog [data-path="/documents/PdfCraft"]').click();await page.locator('dialog [data-path="/documents/PdfCraft/original.pdf"]').dblclick();
+  await openPicker();await page.locator('dialog [data-path="/documents/PdfCraft"]').click();await page.locator('dialog [data-path="/documents/PdfCraft/original.pdf"]').dblclick();
   await page.locator('[data-pdf-status]').filter({hasText:'Opened original.pdf'}).waitFor({state:'attached'});
-  await page.evaluate(()=>closeDesktopWindow('pdfcraft'));
+  await closePdf();
   await page.evaluate(()=>openDesktopWindow('files'));
-  await page.locator('.file-item[data-path="/documents"]').dblclick();
+  await page.locator('.sidebar-shortcut[data-path="/documents"]').click();
   await page.locator('.file-item[data-path="/documents/PdfCraft"]').dblclick();
   await page.locator('.file-item[data-path="/documents/PdfCraft/original.pdf"]').dblclick();
   await page.locator('[data-pdf-status]').filter({hasText:'Opened original.pdf'}).waitFor({state:'attached',timeout:90000});

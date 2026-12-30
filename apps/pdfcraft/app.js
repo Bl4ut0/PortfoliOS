@@ -134,6 +134,12 @@
         if (choice) { say('Finish or cancel the file dialog before closing or switching profiles.'); return false; }
         await writes;
         if (dirty || failedSaves.size || pending) { say('Save changes in PdfCraft, or retry the failed save, before closing or switching profiles.'); return false; }
+        if (context.autoSave) {
+          const drained = writes;
+          const safe = () => current() && writes === drained && !dirty && !failedSaves.size && !pending && !choice && !openRequest;
+          if (!safe()) return false;
+          context.verifyBeforeClose?.(safe);
+        }
         return true;
       },
       close() { alive = false; clearTimeout(timer); abort.abort(); frame.remove(); sessions.delete(root); }

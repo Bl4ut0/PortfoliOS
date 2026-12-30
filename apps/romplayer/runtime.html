@@ -135,7 +135,7 @@
                 }
             }
 
-            window.addEventListener("message", (event) => {
+            window.addEventListener("message", async (event) => {
                 if (event.origin !== window.location.origin || event.source !== window.parent) return;
                 const data = event.data || {};
                 if (data.source !== "romplayer") return;
@@ -159,11 +159,10 @@
                 if (data.type === "request-save-state") {
                     try {
                         const gm = window.EJS_emulator?.gameManager;
-                        const state = gm?.getState?.();
-                        if (state) {
-                            post("save-state", { state });
-                        }
+                        const state = await gm?.getState?.();
+                        post("save-state", { state, requestId: data.requestId });
                     } catch (err) {
+                        post("save-state", { requestId: data.requestId });
                         console.warn("ROM Player runtime: Failed to extract state", err);
                     }
                 }

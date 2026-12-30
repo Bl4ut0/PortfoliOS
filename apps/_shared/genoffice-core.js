@@ -397,6 +397,13 @@
                 td.textContent = state.sheetsData[td.dataset.cell] || "";
                 td.focus();
             });
+            // A handoff can snapshot this editor before the focused cell blurs.
+            td.addEventListener("input", () => {
+                if (td.contentEditable !== "true") return;
+                state.sheetsData[td.dataset.cell] = td.textContent.trim();
+                state.isDirty = true;
+                updateDirtyState(root, state);
+            });
             td.addEventListener("blur", () => {
                 if (td.contentEditable === "true") {
                     td.contentEditable = "false";
@@ -1026,6 +1033,12 @@
 
         // Formula Bar
         const formulaInput = root.querySelector('[data-field="formula-input"]');
+        formulaInput?.addEventListener("input", () => {
+            if (!state.activeCell) return;
+            state.sheetsData[state.activeCell] = formulaInput.value.trim();
+            state.isDirty = true;
+            updateDirtyState(root, state);
+        });
         formulaInput?.addEventListener("change", () => {
             if (state.activeCell) {
                 state.sheetsData[state.activeCell] = formulaInput.value.trim();

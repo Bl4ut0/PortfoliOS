@@ -6,7 +6,8 @@ const {chromium}=require(process.env.PORTFOLIOS_PLAYWRIGHT || 'playwright');
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try{
   const page=await browser.newPage();await page.route('**/*',r=>r.abort());
-  await page.setContent('<section id="root"></section>');
+  await page.route('https://fixture.test/',r=>r.fulfill({contentType:'text/html',body:'<section id="root"></section>'}));
+  await page.goto('https://fixture.test/');
   await page.evaluate(()=>{window.state={currentUserId:'private_test'};window.appRegistry={};window.SystemFS={showSaveDialog:async()=>null};});
   await page.addScriptTag({path:require('node:path').resolve(__dirname,'../apps/_shared/craft-editor.js')});
   await page.evaluate(()=>{
@@ -31,6 +32,26 @@ const {chromium}=require(process.env.PORTFOLIOS_PLAYWRIGHT || 'playwright');
   assert.equal(await page.evaluate(()=>appRegistry.designcraft.beforeClose(document.getElementById('root'),{reason:'close'})),true,'Discard closes even when an export failed');
   await page.evaluate(()=>appRegistry.designcraft.onClose(document.getElementById('root')));
   assert.equal(await page.locator('iframe').count(),0);
+  for(const id of ['vectorcraft','designcraft']){
+   await page.evaluate(id=>{
+    registerCraftEditor({id,title:id,icon:'test',types:[]});
+    const app=appRegistry[id],root=document.getElementById('root');
+    root.innerHTML=app.renderBody();app.onOpen(root);
+    const frame=root.querySelector('iframe');
+    frame.srcdoc='<script>onmessage=({data})=>{if(data.type==="craft:flush")parent.postMessage({type:"craft:result",id:data.id,ok:true},"*")};parent.postMessage({type:"craft:ready"},"*");parent.postMessage({type:"craft:activity"},"*")<\/script>';
+   },id);
+   await page.getByText('Editor ready',{exact:true}).waitFor({timeout:3000});
+   for(const reason of ['profile-switch','session-lost']){
+    const allowed=await page.evaluate(({id,reason})=>Promise.race([
+     appRegistry[id].beforeClose(document.getElementById('root'),{reason,autoSave:true}),
+     new Promise(resolve=>setTimeout(()=>resolve('timed out'),2000))
+    ]),{id,reason});
+    assert.equal(allowed,false,id+' must block without waiting for a hidden confirmation');
+    assert.match(await page.locator('[data-craft-status]').textContent(),/Save all open documents/);
+    assert.equal(await page.locator('.craft-close-confirm').count(),0);
+   }
+   await page.evaluate(id=>appRegistry[id].onClose(document.getElementById('root')),id);
+  }
   for(const id of ['pdfcraft','vscode']){
    await page.addScriptTag({path:require('node:path').resolve(__dirname,'../apps/'+id+'/app.js')});
    await page.evaluate(id=>{

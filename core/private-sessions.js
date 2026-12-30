@@ -285,6 +285,7 @@
                     }
                     this.owned=false;this.lock('This private workspace moved to another session. Local changes are retained for recovery.');return;
                 }
+                if(!value.handoffRequested && this.retryButton)this.clearHandoffRetry();
                 if(value.handoffRequested && !this.handoffPaused && !GDriveSync.syncInProgress)await this.handoff();
             } catch(error) {
                 const isAuthOrTakeover = error.status === 401 || error.status === 409 || !window.GDriveSync?.getToken();
@@ -297,13 +298,41 @@
             }
             finally {this.busy=false;}
         },
+        clearHandoffRetry() {
+            this.retryButton?.remove();
+            this.retryButton = null;
+            this.handoffPaused = false;
+        },
+        async resumeEditing() {
+            const epoch = this.epoch;
+            const value = await this.request('assert');
+            if (!this.owned || this.epoch !== epoch || this.owner !== window.state.currentUserId ||
+                !value.owned || value.epoch !== epoch) throw new Error('Session changed. Reconnect before editing.');
+            this.hide();
+            window.state.sessionChosen = true;
+            if (!value.handoffRequested) return this.clearHandoffRetry();
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'session-public-action primary';
+            retry.textContent = 'Retry workspace handoff';
+            retry.style.cssText = 'position:fixed;right:1rem;bottom:5rem;z-index:2147483646;background:#163654;color:white;padding:10px;border-radius:8px';
+            retry.onclick = () => {
+                if (!this.owned || this.owner !== window.state.currentUserId || this.busy) return;
+                this.handoffPaused = false;
+                this.tick();
+            };
+            this.retryButton = retry;
+            document.body.append(retry);
+        },
         async handoff() {
-            this.handoffPaused=false;window.state.sessionChosen=false;
+            this.clearHandoffRetry();window.state.sessionChosen=false;
+            let preparing = true;
             const text=this.show('Another device requested this workspace. Saving apps and syncing before handoff…');
             clearTimeout(GDriveSync.pendingSyncTimer);
             try {
                 await window.MobileOS?.flushForHandoff?.();
                 await window.prepareProfileSwitch({autoSave:true});
+                preparing = false;
                 await window.savePreferencesToFilesystem?.({strict:true});
                 await GDriveSync.sync((done,total,path)=>{text.textContent='Saving before handoff: '+path;}, { snapshot: true });
                 await this.request('release',{snapshot:window.WorkspaceRecovery?.lastSnapshot || null,synced:true});
@@ -312,6 +341,7 @@
                 this.handoffPaused=true;
                 this.show('Handoff paused: '+error.message+' The other session cannot enter until saving succeeds or it explicitly forces takeover.',[
                     ['Retry save and handoff',async()=>this.handoff()],
+                    ...(preparing && document.body.dataset.view !== 'mobile' ? [['Return to editing',()=>this.resumeEditing()]] : []),
                     ['Return to sign-in',async()=>this.lock('Local work is retained. Reconnect this account to retry saving.')]
                 ]);
                 // Keep the lease alive; the pending requester must not assume success.
@@ -329,6 +359,7 @@
             await window.savePreferencesToFilesystem?.({strict:true});
         },
         lock(message) {
+            this.clearHandoffRetry();
             window.PortfoliOSVault?.lock();
             clearInterval(this.timer);
             if (window.GDriveSync?.pendingSyncTimer !== null) {
@@ -433,7 +464,7 @@
         }
     };
     window.PrivateSessions=session;
-    window.EventBus?.on('user:changed',()=>{if(session.owner && session.owner!==window.state.currentUserId){session.owned=false;session.ready=false;session.pendingLocalSave=null;session.handoffPaused=false;clearInterval(session.timer);}});
+    window.EventBus?.on('user:changed',()=>{if(session.owner && session.owner!==window.state.currentUserId){session.owned=false;session.ready=false;session.pendingLocalSave=null;session.clearHandoffRetry();clearInterval(session.timer);}});
     document.addEventListener('visibilitychange', () => { if (!document.hidden) session.tick(); });
     window.addEventListener('pagehide', () => {
         if (session.owned && session.owner === window.state?.currentUserId && window.PrivateSessions?.required()) {

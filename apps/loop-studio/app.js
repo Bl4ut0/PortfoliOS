@@ -62,8 +62,17 @@
         }
         function queueSave(options){const pending=writeQueue.catch(()=>{}).then(()=>save(options));writeQueue=pending.catch(()=>{});return pending;}
         async function canReplace(context={}){
-            await writeQueue;await audio.stop();assert();if(!dirty&&!recording)return true;
-            if(context.autoSave)return(!dirty||await queueSave({automatic:true}))&&await saveRecording({automatic:true});
+            await writeQueue;await audio.stop();assert();
+            if(context.autoSave){
+                if(dirty&&!await queueSave({automatic:true}))return false;
+                if(!await saveRecording({automatic:true}))return false;
+                const drained=writeQueue;
+                const safe=()=>current()&&writeQueue===drained&&!dirty&&!recording&&!audio.status().recording&&serialize()===saved;
+                if(!safe())return false;
+                context.verifyBeforeClose?.(safe);
+                return true;
+            }
+            if(!dirty&&!recording)return true;
             const decision=await SystemFS.showClosePrompt({title:'Save current loop?',signal:events.signal});assert();if(decision==='discard')return true;if(decision!=='save')return false;return(!dirty||await queueSave({}))&&await saveRecording({});
         }
         async function loadFile(input){

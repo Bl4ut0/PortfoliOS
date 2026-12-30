@@ -303,11 +303,24 @@ window.prepareProfileSwitch = async ({ allowProfileSwitch = false, autoSave = fa
         const allowed = await window.runAppLifecycleHook?.(appId, "beforeClose", window.getDesktopWindowElement?.(appId), { rethrow: true, reason: "profile-switch", autoSave, verifyBeforeClose: check => checks.set(appId, check) });
         if (allowed === false) throw new Error("Save your work in " + (window.appRegistry?.[appId]?.title || appId) + " before switching profiles.");
     }
+    // Editors without a synchronous dirty check must flush again without a manual dialog.
+    // Complete every asynchronous check before closing any window.
+    if (autoSave) {
+        for (const id of apps) {
+            if (checks.has(id)) continue;
+            const ok = await window.runAppLifecycleHook?.(id, "beforeClose", window.getDesktopWindowElement?.(id),
+                { rethrow: true, reason: "profile-switch", autoSave: true });
+            if (ok === false) throw new Error("Save your work in " + id + " before switching profiles.");
+        }
+        if (Array.from(window.state.openApps || []).some(id => !apps.includes(id))) {
+            throw new Error("Another app opened while saving. Retry the switch.");
+        }
+    }
     // A later app may have waited for input while an earlier editor changed.
     for (const [appId, check] of checks) {
         if (!check()) throw new Error("Work changed in " + appId + ". Retry saving before switching.");
     }
-    const closed = await Promise.all(apps.map(appId => window.closeDesktopWindow?.(appId, { guarded: checks.has(appId) })));
+    const closed = await Promise.all(apps.map(appId => window.closeDesktopWindow?.(appId, { guarded: autoSave })));
     if (closed.includes(false)) throw new Error("Save your open work before switching profiles.");
     await window.MobileOS?.clearTasks?.();
 };

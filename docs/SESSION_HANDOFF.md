@@ -77,3 +77,14 @@ During automatic profile switching the shared GenOffice editor writes a separate
 A failed draft write or unsupported dirty mode blocks handoff. An adapter may register a synchronous verifyBeforeClose check during beforeClose. The host reruns that check after all editors finish preparing and skips a duplicate interactive close prompt only for those checked editors. Other apps retain their existing close behavior. Interactive GenOffice close still asks before discarding changes.
 
 The synthetic private handoff test covers GenDocs quota failure, retained window, successful transfer to a clean mobile context and exact draft content. Sheets, slides and Markdown still need individual cross-device reopen tests. The Drive login regression suite now has a completion deadline. New profiles default to dark with no custom accent when they have no scoped theme.
+
+## Desktop editor handoff in 2026.12.30.2
+
+This release supersedes the close sequence above. During automatic handoff, prepareProfileSwitch first asks every open app to save. Editors without a final verifier receive a second automatic check before teardown. Registered synchronous verifiers run after those asynchronous checks. A veto leaves windows open. A blocked desktop owner can choose **Return to editing** after the server confirms the same session and epoch, save or close the affected editor, then choose **Retry workspace handoff**. Forced takeover can still strand work on the old computer.
+
+- GenOffice captures focused spreadsheet cells and formula input. The synthetic Drive handoff test forces a quota failure, returns to editing, retries and reads all four draft formats in a fresh mobile context. This verifies transferred contents, not mobile editor fidelity.
+- Loop Studio and PDFCraft recheck the save queue and editor state before close. Code OSS uses a second save-all flush. Run check-editor-handoff.js for late changes and the individual browser suites for actual editors.
+- VectorCraft and DesignCraft can only attest to the active document. After editing, save every document and close the editor manually before retrying. check-craft-close-browser.js uses simulated frame messages.
+- ROM Player requests a correlated emulator snapshot and waits for the SystemFS write. Failure blocks automatic close. Manual close permits explicit discard. check-handoff-close.js uses the runtime listener with a synthetic emulator. ROM binaries and battery saves are separate from snapshot confirmation.
+
+Remaining coverage includes native Craft projects with linked assets, real game engines, live provider accounts and resuming windows on a fresh Desktop. The server fixture and browser contexts do not establish physical-device parity.
