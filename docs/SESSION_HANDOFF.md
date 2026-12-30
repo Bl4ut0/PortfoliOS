@@ -106,3 +106,13 @@ Webamp stores a private SystemFS path for the last eligible selection from Files
 UT99 restores supported .usa slots into /Save before game startup and exports available slots to /Saved Games/UT99 on close. The aggregate limit is 64 MiB. OpenRCT2 uses restorable names for park saves when file metadata does not travel. The fixture validates payload restoration, not whether a particular game build generates a slot. SolidCraft reports its missing engine and checks common external geometry dependencies. Native CAD save/reopen still requires a compatible runtime.
 
 Run scripts/check-storage-coverage.js, scripts/check-game-restore.js, scripts/check-solidcraft-browser.js and scripts/check-webamp-continuity.js with Node and Playwright. The tests use disposable or synthetic storage. Full browser tab restoration requires a supported tab export and restore protocol in the independent Browser.JS engine.
+
+## App storage and private preferences in 2026.12.30.5
+
+In Desktop Settings > Cloud Sync > Local storage and Drive coverage, choose App storage area. This groups SystemFS records by conventional paths. Shared folders are deliberately unattributed. File counts describe exports, not a guarantee that a project can reopen. Profile preference counts refer to local keys, not individual cloud confirmations. The separate IndexedDB count spans the current site and browser partition across accounts. It excludes SystemFS, reveals no database names and does not inspect engine records. Unsupported browsers report that enumeration is unavailable.
+
+Office now saves up to eight recent file references per private profile. The old global list is ignored because its owner cannot be established. Reopen a document to add it. Webamp checkpoints up to 100 eligible SystemFS paths, selected index and playback offset. At capacity a new selection starts a new queue. Resuming requires Play. The old single-track reference remains a fallback. Device drops, transient URLs and external playlists do not transfer.
+
+Portal connection settings support up to 20 explicitly saved HTTPS origins in private preferences. Open a saved site individually in a native browser tab. Paths, query strings, credentials and fragments are rejected. Browser.JS v1 has no live tab exchange protocol. The engine retains its device-local session.
+
+SolidCraft checks more external references before accepting a single file. A compatible integrated runtime is still required. See apps/solidcraft/README.md. Run check-storage-coverage.js, check-browser-continuity.js, check-webamp-continuity.js and check-solidcraft-browser.js under scripts with Playwright. These use local fixtures. Actual account sync and native CAD reopen remain unverified.

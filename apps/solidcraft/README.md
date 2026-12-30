@@ -32,3 +32,11 @@ SolidCraft is an open-source, parametric 3D CAD (Computer-Aided Design) applicat
    - Cataloged under Productivity in `window.storeApps` and `window.desktopApps`.
    - Desktop and Start Menu launcher support with responsive window geometry.
    - Clean lifecycle management: unsaved change verification on close (`beforeClose`), abort controllers, and background memory cleanup.
+
+## Runtime integration checkpoint, 2026-12-30
+
+The [upstream v0.78.0 release](https://github.com/tangency-labs/solidcraft/releases/tag/v0.78.0) lists a browser build, `solidcraft-web-0.78.0.zip` (132,058,448 bytes). Its [release metadata](https://api.github.com/repos/tangency-labs/solidcraft/releases/tags/v0.78.0) lists SHA-256 `9c2a8c1eb42c49932fe9fa2313230494e6b29f265a5b2d32e5f5fa811887b74e`. Only the published metadata was checked. The archive has not been imported or independently hashed.
+
+The [web entry point](https://github.com/tangency-labs/solidcraft/blob/318a4414547e57c9b0b740f4b11eef6e08ffc9c9/apps/solidcraft-web/index.html) references a compute worker and an offline cache. A PortfoliOS import needs an asset manifest, license and [branding review](https://github.com/tangency-labs/solidcraft/blob/318a4414547e57c9b0b740f4b11eef6e08ffc9c9/LICENSE-BRAND), and a sandbox-compatible host implementing the shared Craft message protocol. Verify that the actual model, including edits, reaches SystemFS and reopens in a fresh private context. Do not enable the runtime from an HTTP success check alone.
+
+The single-file adapter rejects common external glTF/GLB and OBJ dependencies and checks ASCII DXF block references, raster images and underlays. Convert binary DXF to ASCII before attempting transfer. These checks cannot establish complete assembly fidelity. Run `node scripts/check-solidcraft-browser.js` for host fixtures.

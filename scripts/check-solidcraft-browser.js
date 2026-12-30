@@ -45,14 +45,18 @@ const path = require('node:path');
         new Uint32Array(raw,0,5).set([0x46546c67,2,raw.byteLength,json.byteLength,0x4e4f534a]);
         new Uint8Array(raw,20).set(new Uint8Array(json));return raw;
       };
-      return [['a.gltf',encode('{"buffers":[{"uri":"part.bin"}]}')],
+      return [['xref.dxf',encode('  0\r\nBLOCK\r\n  1\r\nparent.dwg\r\n')],
+        ['picture.dxf',encode('0\nIMAGEDEF\n1\nphoto.png')],
+        ['embedded.dxf',encode('0\nBLOCK\n1\n\n0\nTEXT\n1\nlabel')],
+        ['binary.dxf',encode('AutoCAD Binary DXF')],
+        ['a.gltf',encode('{"buffers":[{"uri":"part.bin"}]}')],
         ['a.glb',glb('texture.png')],['a.obj',encode('mtllib paint.mtl')],
         ['a.gltf',encode('{"images":[{"uri":"data:image/png;base64,AAAA"}]}')],
         ['a.glb',glb(undefined)],['a.obj',encode('v 0 0 1')]].map(([name,bytes])=>{
           try{validate(name,bytes);return true;}catch{return false;}
         });
     });
-    assert.deepEqual(result,[false,false,false,true,true,true]);
+    assert.deepEqual(result,[false,false,true,false,false,false,false,true,true,true]);
     console.log('PASS: SolidCraft missing runtime, retry and single-file dependency checks. Native engine not exercised.');
   } finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

@@ -45,7 +45,7 @@ async function safeJson(response, fallback = {}) {
     }
     const recovery={
         decision,mergeSettings,lastSnapshot:null,lastReport:null,
-        async storageCoverage() {
+        async storageCoverage({byApp = false} = {}) {
             const owner = window.state.currentUserId;
             if (!window.isPrivateUser(owner)) throw new Error('Select a private profile to review storage.');
             const files = await SystemFS.getAllFiles({metadataOnly:true});
@@ -59,7 +59,7 @@ async function safeJson(response, fallback = {}) {
                     : file.revision && !base?.deleted && base?.hash && base.localRevision === file.revision
                         ? 'matched' : 'unconfirmed';
                 const root = file.path.split('/')[1];
-                const label = ['documents','music','Pictures','Saved Games','Downloads','ROMs','apps','home'].includes(root)
+                const label = byApp ? this.storageArea(file.path) : ['documents','music','Pictures','Saved Games','Downloads','ROMs','apps','home'].includes(root)
                     ? root : 'Other';
                 if (!groups.has(label)) groups.set(label, { label, matched:0, unconfirmed:0, excluded:0, bytes:0 });
                 const group = groups.get(label);
@@ -67,6 +67,25 @@ async function safeJson(response, fallback = {}) {
                 group.bytes += Number(file.size) || 0;
             }
             return Array.from(groups.values());
+        },
+        storageArea(path) {
+            const [, root, folder, name] = path.split('/');
+            if (root === 'Saved Games') {
+                if (['Diablo','Quake','OpenRCT2','Duke3D','UT99'].includes(folder)) return folder;
+                if (folder === 'ROMs') return 'ROM Player saves';
+                if (!name && /[.]dsg$/i.test(folder)) return 'DOOM';
+                return 'Other game saves';
+            }
+            if (root === 'documents') {
+                if (['PhotoCraft','VectorCraft','DesignCraft','LightCraft','FilmCraft','EffectCraft','SolidCraft','PdfCraft'].includes(folder)) return folder;
+                if (folder === 'Recovery') return 'Recovery drafts';
+                return 'Shared documents';
+            }
+            if (root === 'music') return folder === 'Loop Studio' ? 'Loop Studio' : 'Shared music';
+            if (root === 'home' && name === 'settings.json') return 'Profile settings';
+            if (root === 'apps') return 'App packages';
+            if (root === 'ROMs') return 'ROM library';
+            return 'Other SystemFS files';
         },
         eligible(path,record,owner) {
             if(record?.metadata?.sync===false || path==='/' || path.split('/').some(part=>part.startsWith('.')))return false;

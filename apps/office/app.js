@@ -102,11 +102,24 @@
         return cells;
     }
 
-    // Load recent files from localStorage
+    // The legacy global recent list cannot be attributed to any one profile.
+    let officeOwner = null;
+    function recentKey() {
+        return officeOwner && officeOwner === window.state?.currentUserId && window.isPrivateUser?.(officeOwner)
+            ? "bl4ut0_" + officeOwner + "_OfficeRecent" : null;
+    }
+
+    function eligibleRecent(item) {
+        return typeof item?.name === "string" && typeof item.path === "string" &&
+            item.path.startsWith("/") && !item.path.split("/").some(part => part.startsWith(".")) &&
+            (!item.path.startsWith("/home/") || item.path.startsWith("/home/" + officeOwner + "/")) &&
+            Number.isFinite(item.lastOpened);
+    }
     function loadRecentDocs() {
         try {
-            const raw = localStorage.getItem("bl4ut0_recent_office_docs");
-            officeState.recentDocs = raw ? JSON.parse(raw) : [];
+            const key = recentKey();
+            const parsed = key ? JSON.parse(window.Storage.local.get(key) || "[]") : [];
+            officeState.recentDocs = Array.isArray(parsed) ? parsed.filter(eligibleRecent).slice(0, 8) : [];
         } catch (e) {
             officeState.recentDocs = [];
         }
@@ -115,6 +128,8 @@
     // Save recent files
     function saveRecentDocs(fileItem) {
         if (!fileItem) return;
+        const key = recentKey();
+        if (!key || !eligibleRecent({name:fileItem.name,path:fileItem.path,lastOpened:Date.now()})) return;
         officeState.recentDocs = officeState.recentDocs.filter(d => d.path !== fileItem.path);
         officeState.recentDocs.unshift({
             name: fileItem.name,
@@ -125,7 +140,7 @@
         if (officeState.recentDocs.length > 8) {
             officeState.recentDocs.pop();
         }
-        localStorage.setItem("bl4ut0_recent_office_docs", JSON.stringify(officeState.recentDocs));
+        window.Storage.local.set(key, JSON.stringify(officeState.recentDocs));
     }
 
     // Build standard Calc columns A-P and rows 1-60
@@ -279,11 +294,11 @@
             const dateStr = new Date(doc.lastOpened).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
             
             html += `
-                <div class="recent-doc-item" data-path="${doc.path}">
+                <div class="recent-doc-item" data-path="${window.escapeHtml(doc.path)}">
                     <div class="recent-doc-left">
                         <i class="${icon}"></i>
                         <div>
-                            <span class="recent-doc-name">${doc.name}</span>
+                            <span class="recent-doc-name">${window.escapeHtml(doc.name)}</span>
                             <span class="recent-doc-path">${doc.path}</span>
                         </div>
                     </div>
@@ -314,6 +329,7 @@
 
     // Handles actual file parsing and workspace loading
     async function loadOfficeFile(windowEl, fileItem) {
+        const owner = officeOwner;
         officeState.currentFile = fileItem;
         const lowerName = fileItem.name.toLowerCase();
 
@@ -374,7 +390,7 @@
             updateActiveView(windowEl, "writer");
         }
         
-        saveRecentDocs(fileItem);
+        if (owner === officeOwner) saveRecentDocs(fileItem);
     }
 
     function setSaveDialogError(windowEl, message = "") {
@@ -478,7 +494,9 @@
 
     async function writeActiveOfficeFile(windowEl, path, name, parent) {
         const { data, mimeType } = getActiveFileData(windowEl);
+        const owner = officeOwner;
         const record = await window.SystemFS.writeFile(path, name, parent, data, data.length, mimeType, false);
+        if (owner !== officeOwner) throw new Error("Office session changed.");
         officeState.currentFile = record;
         updateDocumentTitle(windowEl);
         saveRecentDocs(record);
@@ -1119,6 +1137,7 @@
             </div>
         `,
         onOpen: (windowEl) => {
+            officeOwner = window.state?.currentUserId;
             // Load recent documents
             loadRecentDocs();
 
@@ -1322,6 +1341,8 @@
         },
         onClose: (windowEl) => {
             closeSaveDialog(windowEl);
+            officeOwner = null;
+            officeState.recentDocs = [];
             // reset state
             officeState.activeCell = null;
             officeState.currentFile = null;

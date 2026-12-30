@@ -27,6 +27,8 @@ const server=http.createServer((req,res)=>{const name=decodeURIComponent(new URL
     files[path]={hash:'fixture',localRevision:name==='changed'?'older':record.revision};
    }
    localStorage.setItem('portfolios:recovery-base:'+owner,JSON.stringify({files}));
+   await SystemFS.writeFile('/Saved Games/UT99/test.usa','test.usa','/Saved Games/UT99','slot',4,'application/octet-stream');
+   await SystemFS.writeFile('/music/Loop Studio/test.txt','test.txt','/music/Loop Studio','loop',4,'text/plain');
    await openDesktopWindow('settings');
   });
   await p.locator('[data-tab="cloud-sync"]').click();
@@ -39,9 +41,29 @@ const server=http.createServer((req,res)=>{const name=decodeURIComponent(new URL
   assert(Number(cells[2])>=1);
   assert.equal(cells[3],'1');
   assert(!await panel.innerText().then(s=>s.includes('matched.txt')));
+  await panel.locator('[data-storage-group]').selectOption('app');
+  await panel.getByText(/other IndexedDB databases/).waitFor();
+  for (const app of ['UT99','Loop Studio','Shared documents']) {
+   await panel.getByRole('cell',{name:app,exact:true}).waitFor();
+  }
+  assert(!/test.usa|test.txt/.test(await panel.innerText()));
   await p.evaluate(()=>localStorage.setItem('portfolios:recovery-base:'+state.currentUserId,'{'));
   await panel.locator('[data-scan]').click();
   await panel.getByText(/Could not read/).waitFor();
+  await p.evaluate(async()=>{
+   localStorage.setItem('bl4ut0_recent_office_docs',JSON.stringify([{name:'legacy.txt',path:'/documents/legacy.txt',lastOpened:1}]));
+   const record=await SystemFS.readFile('/documents/matched.txt');
+   await openDesktopWindow('office',record);
+  });
+  await p.waitForFunction(()=>localStorage.getItem('bl4ut0_private_iconsA_OfficeRecent')?.includes('matched.txt'));
+  await p.reload();await enter();
+  await p.evaluate(()=>openDesktopWindow('office'));
+  await p.locator('.recent-doc-name').filter({hasText:'matched.txt'}).waitFor();
+  assert.equal(await p.locator('.recent-doc-name').count(),1);
+  await p.reload();await enter('desktop','private_iconsB');
+  await p.evaluate(()=>openDesktopWindow('office'));
+  await p.locator('.office-window').first().waitFor({state:'attached'});
+  assert.equal(await p.locator('.recent-doc-name').count(),0);
   console.log('PASS: real local SystemFS metadata scan and Settings UI with synthetic checkpoint, changes, exclusions and unreadable history.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1});

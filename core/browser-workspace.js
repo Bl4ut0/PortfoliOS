@@ -74,6 +74,12 @@
             <div class="web-browser-message" data-web-message role="status" aria-live="polite"></div>
             <section class="web-browser-chooser" data-web-chooser><button type="button" data-web-return hidden>Back to browser</button><h3>Network connection</h3><p>Use the Native Relay extension and local Host Bridge, or configure your own Wisp proxy in browser settings. Without either, network services are limited by the browser sandbox. PortfoliOS provides no hosted fallback.</p>
                 <div class="web-provider-list" role="group" aria-label="Browsing services">${providers.filter(p => !p.url).map(p => `<button type="button" class="web-provider" data-web-provider="${p.id}" aria-pressed="false"><i class="${p.icon}" aria-hidden="true"></i><span><strong>${p.name}</strong><small>${p.detail}</small>${p.id === 'hyperbeam' ? '<small data-web-quota>Checking availability…</small>' : ''}</span><span aria-hidden="true">›</span></button>`).join('')}</div>
+                <details class="web-browser-external" data-saved-sites hidden>
+                    <summary>Saved sites</summary>
+                    <p>Save up to 20 HTTPS domains in your private preferences. They travel with workspace backups. Links open in a new browser tab.</p>
+                    <form class="web-browser-address"><input aria-label="Site domain" placeholder="example.org" maxlength="300" autocomplete="off" spellcheck="false" required><button type="submit">Save site</button></form>
+                    <p role="status"></p><div data-site-list></div>
+                </details>
                 <details class="web-browser-external" hidden><summary>External web proxy websites</summary><p>These sites block embedding and open separately.</p><div class="web-provider-list">${providers.filter(p => p.url).map(p => `<button type="button" class="web-provider" data-web-provider="${p.id}" aria-pressed="false"><span><strong>${p.name}</strong><small>${p.detail}</small></span><span aria-hidden="true">↗</span></button>`).join('')}</div></details>
                 <label class="web-browser-remember"><input type="checkbox" data-web-remember> Remember my choice for this profile</label>
                 <button type="button" class="web-browser-primary" data-web-embedded-start hidden>Open browser</button><button type="button" class="web-browser-primary" data-web-fresh hidden>Reload PortfoliOS for a fresh browsing profile</button>
@@ -86,6 +92,75 @@
             <section class="web-browser-remote" data-web-remote hidden><div class="web-browser-remote-bar"><span data-web-countdown></span><button type="button" data-web-stop>End session</button></div><div data-web-viewport></div></section>
             <footer class="web-browser-note">Portal is a custom branded browser based on Browser.js. Your provider handles the websites you visit. A private workspace does not make browsing invisible to that provider.</footer>
         </section>`;
+    }
+    // The v1 engine bridge exposes no live tabs. Keep only explicitly supplied HTTPS origins.
+    function mountSavedSites(panel, owner, validOwner, signal) {
+        if (!panel || !window.isPrivateUser?.(owner)) return;
+        const key = 'bl4ut0_' + owner + '_BrowserSavedSites';
+        const form = panel.querySelector('form'), input = form.querySelector('input');
+        const list = panel.querySelector('[data-site-list]'), status = panel.querySelector('[role=status]');
+        function origin(value) {
+            if (typeof value !== 'string' || value.length > 300 ||
+                !/^(?:https:\/\/)?[a-z0-9.-]+(?::\d{1,5})?\/?$/i.test(value)) return null;
+            try {
+                const url = new URL(/^https:/i.test(value) ? value : 'https://' + value);
+                return url.origin;
+            } catch { return null; }
+        }
+        function read() {
+            const saved = JSON.parse(localStorage.getItem(key) || '[]');
+            if (!Array.isArray(saved)) throw Error('Invalid site list');
+            return [...new Set(saved.filter(site => typeof site === 'string' && origin(site) === site))].slice(0, 20);
+        }
+        function render(sites) {
+            list.replaceChildren();
+            for (const site of sites) {
+                const row = document.createElement('div');
+                row.className = 'web-browser-address';
+                const link = document.createElement('a');
+                link.textContent = site;
+                link.href = site;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.style.overflowWrap = 'anywhere';
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.textContent = 'Remove';
+                remove.setAttribute('aria-label', 'Remove ' + site);
+                remove.onclick = () => change(site, true);
+                row.append(link, remove);
+                list.append(row);
+            }
+        }
+        function change(site, remove) {
+            if (!validOwner()) return;
+            try {
+                const sites = read().filter(item => item !== site);
+                if (!remove && sites.length >= 20) {
+                    status.textContent = 'Remove a site before adding another (20 maximum).';
+                    return;
+                }
+                if (!remove) sites.unshift(site);
+                const data = JSON.stringify(sites);
+                if (!window.Storage.local.set(key, data) || localStorage.getItem(key) !== data) throw Error();
+                render(sites);
+                input.value = '';
+                status.textContent = remove ? 'Site removed.' : 'Site saved on this device.';
+                void window.savePreferencesToFilesystem?.();
+            } catch { status.textContent = 'Could not update saved sites on this device.'; }
+        }
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            const site = origin(input.value.trim());
+            if (site) change(site, false);
+            else status.textContent = 'Enter a domain only, without a path, query or credentials.';
+        }, { signal });
+        panel.addEventListener('toggle', () => {
+            if (!validOwner() || !panel.open) return;
+            try { render(read()); } catch { status.textContent = 'Saved sites unavailable.'; }
+        }, { signal });
+        signal.addEventListener('abort', () => { panel.hidden = true; list.replaceChildren(); input.value = ''; }, {once:true});
+        panel.hidden = false;
     }
     function mount(root, options = {}) {
         const owner = profile(), aborter = new AbortController(), signal = aborter.signal;
@@ -127,6 +202,7 @@
         let relayFrame = null, relayTimer = null, activeProvider = null, connection = readConnection(owner);
         const message = text => { if (!disposed) find('[data-web-message]').textContent = text || ''; };
         const validOwner = () => !disposed && profile() === owner;
+        mountSavedSites(find('[data-saved-sites]'), owner, validOwner, signal);
         function saveChoice() {
             try {
                 if (providers.find(p => p.id === selected)?.url) return;

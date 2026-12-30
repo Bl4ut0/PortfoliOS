@@ -248,19 +248,23 @@ function initGDriveSettings() {
         const results = coverage.querySelector("[data-results]");
         const scan = coverage.querySelector("[data-scan]");
         results.replaceChildren();
+        const grouping = coverage.querySelector("[data-storage-group]");
+        grouping.onchange = () => scan.click();
         scan.onclick = async () => {
+            const byApp = grouping.value === "app";
+            grouping.disabled = true;
             const owner = window.state.currentUserId;
             scan.disabled = true;
             results.textContent = "Checking local files...";
             try {
-                const groups = await window.WorkspaceRecovery.storageCoverage();
+                const groups = await window.WorkspaceRecovery.storageCoverage({byApp});
                 if (owner !== window.state.currentUserId) return;
                 if (!groups.length) { results.textContent = "No local files found."; return; }
                 const table = document.createElement("table");
                 table.style.width = "100%";
                 table.setAttribute("aria-label", "SystemFS file counts by checkpoint status");
                 const header = table.createTHead().insertRow();
-                for (const label of ["Folder","Matched","Unconfirmed","Excluded","Local size"]) {
+                for (const label of [byApp ? "Storage area" : "Folder","Matched","Unconfirmed","Excluded","Local size"]) {
                     const cell = document.createElement("th");
                     cell.scope = "col";
                     cell.textContent = label;
@@ -276,9 +280,44 @@ function initGDriveSettings() {
                     }
                 }
                 results.replaceChildren(table);
+                if (byApp) {
+                    // Only counts leave this block. Browser database names can contain private identifiers.
+                    let databaseCount;
+                    try {
+                        const databases = await window.indexedDB.databases();
+                        databaseCount = databases.filter(db => db.name !== window.SystemFS.dbName).length;
+                    } catch { /* Browser may not expose database enumeration. */ }
+                    if (owner !== window.state.currentUserId) return;
+                    let preferences = 0;
+                    for (let i=0; i<localStorage.length; i++) {
+                        if (window.WorkspaceSessions?.ownsPreference(localStorage.key(i), owner)) preferences++;
+                    }
+                    const note = document.createElement("p");
+                    note.className = "settings-info-text";
+                    note.textContent = "Based on standard save folders. Files saved elsewhere appear under shared areas. Counts cover exported files only.";
+                    results.append(note);
+                    const inventory = document.createElement("ul");
+                    const notes = [
+                        preferences + " local profile preferences. The profile settings file is checked as a whole.",
+                        databaseCount === undefined ? "Browser database count unavailable." :
+                            databaseCount + " other IndexedDB databases visible to this site on this device, across profiles. Their contents are not scanned.",
+                        "Games: save inside the game before switching. Engine databases and ROMs stay on the device.",
+                        "Creative apps: keep linked media with your project. An exported project may still need its original assets.",
+                        "Browser: bookmark preferences can travel. Cookies, sign-ins and engine tab history stay local.",
+                        "Media: a saved track reference requires the matching audio file. IPTV and Plex may require reconnecting.",
+                        "Local AI: downloaded models are device caches. Download them again on a new computer."
+                    ];
+                    for (const text of notes) {
+                        const item = document.createElement("li");
+                        item.textContent = text;
+                        inventory.append(item);
+                    }
+                    results.append(inventory);
+                }
             } catch (error) {
                 results.textContent = window.isPrivateUser(owner) ? "Could not read local storage or checkpoint history." : error.message;
             } finally {
+                grouping.disabled = false;
                 scan.disabled = false;
                 if (owner !== window.state.currentUserId) results.replaceChildren();
             }
