@@ -134,6 +134,22 @@ const server=http.createServer((req,res)=>{const name=decodeURIComponent(new URL
   await write(a.p,'first confirmed version');await a.p.evaluate(()=>GDriveSync.sync());
   await a.p.evaluate(async()=>{const tx=SystemFS.db.transaction(['files'],'readwrite');tx.objectStore('files').delete(SystemFS.storagePath('/documents/handoff.txt'));await SystemFS.transactionDone(tx);await GDriveSync.sync();});
   assert.equal(await read(a.p),'first confirmed version','Missing local data without an explicit deletion is restored, never propagated');
+  await a.p.evaluate(async()=>{
+   setStoreAppInstalled('genoffice-docs',true);
+   await openDesktopWindow('genoffice-docs');
+   const body=getDesktopWindowElement('genoffice-docs').querySelector('[data-field="doc-body"]');
+   body.innerHTML='<p>Unsaved handoff draft</p>';
+   body.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await assert.rejects(a.p.evaluate(async()=>{
+   const original=SystemFS.writeFile;
+   SystemFS.writeFile=function(path,...args){
+    if(path.startsWith('/documents/Recovery/'))throw new Error('Draft quota fixture');
+    return original.call(this,path,...args);
+   };
+   try{await prepareProfileSwitch({autoSave:true});}finally{SystemFS.writeFile=original;}
+  }),/Draft quota fixture/);
+  assert.equal(await a.p.evaluate(()=>state.openApps.has('genoffice-docs')),true);
   const b=await prepare('mobile');await selected(b.p);
   await b.p.getByRole('button',{name:'Save other session & take over',exact:true}).waitFor();
   assert.equal(await b.p.evaluate(()=>state.sessionChosen),false,'Second workspace cannot mount before handoff');
@@ -145,6 +161,10 @@ const server=http.createServer((req,res)=>{const name=decodeURIComponent(new URL
   assert.equal(await b.p.evaluate(async()=>(await PortfoliOSVault.getStatus()).isLocked),true,'Transferred encrypted vault starts locked');
   await b.p.evaluate(()=>PortfoliOSVault.unlockWithPassphrase('Synthetic handoff vault passphrase 47!'));
   assert.equal(await b.p.evaluate(()=>{const lease=PortfoliOSVault.acquire('cli.codex');try{return lease.read().tokens.account_id;}finally{lease.release();}}),'handoff-codex','Independent browser restores encrypted Codex account without provider login');
+  assert.equal(await b.p.evaluate(()=>getInstalledStoreAppIds().includes('genoffice-docs')),true);
+  const drafts=await b.p.evaluate(async()=>(await SystemFS.getAllFiles()).filter(f=>f.path.startsWith('/documents/Recovery/Draft-')).map(f=>f.path));
+  assert.equal(drafts.length,1);
+  assert.equal(await read(b.p,drafts[0]),'<p>Unsaved handoff draft</p>');
   assert.equal(await read(b.p),'saved during handoff','New device sees flushed owner changes');
   assert.equal(await a.p.evaluate(()=>PrivateSessions.owned),false);
   await a.p.getByRole('button',{name:'Choose account',exact:true}).waitFor();

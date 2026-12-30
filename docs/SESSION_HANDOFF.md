@@ -69,3 +69,11 @@ Session IDs persist per tab in sessionStorage. Saved identities wait up to 1.2 s
 The server lets the current identity resume an expired lease, advances its epoch to fence old writes, and preserves any waiting handoff. Different identities retain the confirmed-save takeover requirement. Refresh does not clear session or backup state.
 
 Validated: repeated refreshes, delayed lock release, duplicated sessionStorage, expired same-owner resumption, waiting handoff retention, full Desktop/Mobile handoff and actual PHP gateway regressions. Real-account production reload behavior still needs user verification.
+
+## Automatic editor recovery in 2026.12.30.1
+
+During automatic profile switching the shared GenOffice editor writes a separate Draft-<uuid> file under /documents/Recovery for dirty documents, sheets, slides and Markdown. Open the copy from Files with the matching editor and use Save As to choose its permanent name. The original stays unchanged. Recovery uses the existing editor payload format. It does not convert imported files or restore a running window. Retry attempts can leave multiple copies.
+
+A failed draft write or unsupported dirty mode blocks handoff. An adapter may register a synchronous verifyBeforeClose check during beforeClose. The host reruns that check after all editors finish preparing and skips a duplicate interactive close prompt only for those checked editors. Other apps retain their existing close behavior. Interactive GenOffice close still asks before discarding changes.
+
+The synthetic private handoff test covers GenDocs quota failure, retained window, successful transfer to a clean mobile context and exact draft content. Sheets, slides and Markdown still need individual cross-device reopen tests. The Drive login regression suite now has a completion deadline. New profiles default to dark with no custom accent when they have no scoped theme.

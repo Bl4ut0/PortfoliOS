@@ -700,7 +700,7 @@ window.GDriveSync = {
                                 const profile = this.googleProfile;
                                 this.clearBrowserSession();
                                 this.googleProfile = profile;
-                                fail(new Error(`Google signed in, but the session could not be saved: ${error?.message || error}`));
+                                finish(reject, new Error(`Google signed in, but the session could not be saved: ${error?.message || error}`));
                             }
                         }
                     },

@@ -1206,9 +1206,25 @@
                     loadFileIntoWorkspace(root, state, config, params);
                 }
             },
-            beforeClose: (windowEl) => {
+            beforeClose: async (windowEl, context = {}) => {
                 const root = windowEl?.querySelector?.("[data-genoffice-root]") || windowEl;
                 const state = sessions.get(windowEl) || sessions.get(root);
+                if (state?.isDirty && context.autoSave) {
+                    // Preserve the original, including imported formats we cannot round-trip.
+                    if (!["docs", "sheets", "slides", "markdown"].includes(state.activeApp)) return false;
+                    const { content, mime, ext } = getWorkspacePayload(root, state);
+                    const parent = "/documents/Recovery";
+                    const name = "Draft-" + crypto.randomUUID() + "." + ext;
+                    await window.SystemFS.writeFile(parent + "/" + name, name, parent,
+                        content, new Blob([content]).size, mime, false, { expectedAbsent: true });
+                    // A concurrent edit must prevent release of the workspace.
+                    const unchanged = () => {
+                        const latest = getWorkspacePayload(root, state);
+                        return sessions.get(root) === state && latest.ext === ext && latest.content === content;
+                    };
+                    context.verifyBeforeClose?.(unchanged);
+                    return unchanged();
+                }
                 if (state?.isDirty) {
                     return confirm(`You have unsaved changes in ${config.title}. Are you sure you want to close without saving?`);
                 }

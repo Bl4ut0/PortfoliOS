@@ -85,6 +85,7 @@ vm.runInNewContext(
     { filename: "core/gdrive-sync.js" }
 );
 
+const watchdog = setTimeout(() => { throw new Error("Drive audit did not settle"); }, 30000);
 (async () => {
     assert.strictEqual(syncSource.includes("accessToken: this.token"), false, "Cloud Sync must not serialize the raw access token into SystemFS");
     assert.strictEqual(syncSource.includes('local.set("bl4ut0_gdrive_token"'), false, "Cloud Sync must not persist the raw token in browser storage");
@@ -557,4 +558,4 @@ vm.runInNewContext(
 })().catch((error) => {
     console.error(error);
     process.exitCode = 1;
-});
+}).finally(() => clearTimeout(watchdog));

@@ -240,9 +240,9 @@ window.applyCurrentUserProfile = () => {
         const savedTheme = window.Storage.local.get(getKey("ThemeId"));
         const savedPrimary = window.Storage.local.get(getKey("ThemePrimary"));
         const savedAccent = window.Storage.local.get(getKey("ThemeAccent"));
-        window.state.themeId = savedTheme || window.Storage.local.get("bl4ut0_last_theme") || "dark";
-        window.state.themePrimary = savedPrimary || window.Storage.local.get("bl4ut0_last_theme_primary") || null;
-        window.state.themeAccent = savedAccent || window.Storage.local.get("bl4ut0_last_theme_accent") || null;
+        window.state.themeId = savedTheme || "dark";
+        window.state.themePrimary = savedPrimary || null;
+        window.state.themeAccent = savedAccent || null;
         window.state.desktopResolution = window.Storage.local.get(getKey("DesktopResolution")) || "auto";
         window.state.screensaver = window.Storage.local.get(getKey("Screensaver")) || "none";
         window.state.screensaverDelay = Number(window.Storage.local.get(getKey("ScreensaverDelay")) || 5);
@@ -298,11 +298,16 @@ window.prepareProfileSwitch = async ({ allowProfileSwitch = false, autoSave = fa
     await window.flushDesktopLayout?.();
     await window.AppIcons?.flush();
     const apps = Array.from(window.state?.openApps || []);
+    const checks = new Map();
     for (const appId of apps) {
-        const allowed = await window.runAppLifecycleHook?.(appId, "beforeClose", window.getDesktopWindowElement?.(appId), { rethrow: true, reason: "profile-switch", autoSave });
+        const allowed = await window.runAppLifecycleHook?.(appId, "beforeClose", window.getDesktopWindowElement?.(appId), { rethrow: true, reason: "profile-switch", autoSave, verifyBeforeClose: check => checks.set(appId, check) });
         if (allowed === false) throw new Error("Save your work in " + (window.appRegistry?.[appId]?.title || appId) + " before switching profiles.");
     }
-    const closed = await Promise.all(apps.map(appId => window.closeDesktopWindow?.(appId)));
+    // A later app may have waited for input while an earlier editor changed.
+    for (const [appId, check] of checks) {
+        if (!check()) throw new Error("Work changed in " + appId + ". Retry saving before switching.");
+    }
+    const closed = await Promise.all(apps.map(appId => window.closeDesktopWindow?.(appId, { guarded: checks.has(appId) })));
     if (closed.includes(false)) throw new Error("Save your open work before switching profiles.");
     await window.MobileOS?.clearTasks?.();
 };
