@@ -409,6 +409,19 @@ HTML;
                           prepareConfig("/System/Default.ini", "/UnrealTournament.ini", patchGameIni);
                           prepareConfig("/System/DefUser.ini", "/User.ini", patchUserIni);
                           verifyBrowserAssetCache();
+                          // The same-origin host supplies private slots before engine startup.
+                          const host = window.frameElement;
+                          if (host && host.ut99Slots) {
+                            for (const slot of host.ut99Slots) {
+                              if (/^[a-z0-9_-]{1,96}\.usa$/i.test(slot.name)) {
+                                FS.writeFile("/Save/" + slot.name, new Uint8Array(slot.bytes));
+                              }
+                            }
+                            delete host.ut99Slots;
+                            host.ut99Export = () => FS.readdir("/Save")
+                              .filter(name => /^[a-z0-9_-]{1,96}\.usa$/i.test(name))
+                              .map(name => ({name, bytes: FS.readFile("/Save/" + name)}));
+                          }
                         })();
                         try {
                           Module["callMain"]();

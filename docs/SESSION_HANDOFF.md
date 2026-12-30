@@ -96,3 +96,13 @@ Remaining coverage includes native Craft projects with linked assets, real game 
 - The private CLI restores a valid non-hidden SystemFS working directory under /documents or the current home, falling back to home. No new command or process history is transferred. Linux displays system information. The browser marks a matching catalog bookmark for manual resume. This does not export arbitrary tabs, cookies or URLs.
 - Music Mini resumes an available private /music track on play. Previous unscoped selections are ignored. IPTV users must reconnect legacy sessions. A matching source can preselect a channel without autoplay. Plex retains server-side progress and Webamp object URLs are temporary.
 - Run scripts/check-workspace-continuity.js in disposable Chrome, and check-game-handoff.js and check-media-handoff.js with Node. Game/media tests use synthetic fixtures. Profile reload and preferences serialization do not certify two physical devices or real cloud accounts.
+
+## Storage coverage and app recovery in 2026.12.30.4
+
+Open Settings > Cloud Sync > Local storage and Drive coverage > Check local files in a private desktop workspace. The read-only scan groups visible SystemFS files by folder. Matched means the local revision matches a nondeleted entry with a hash in the last local Drive checkpoint. Unconfirmed means eligible without a confirmed matching revision. Excluded follows the regular recovery eligibility rules. Counts do not establish current remote availability, separate vault backup, browser database coverage or pending deletion status. No network request or content hashing is needed for this scan.
+
+Webamp stores a private SystemFS path for the last eligible selection from Files or Music Mini. Reopening resolves a fresh local URL without autoplay. A dropped device file, playlist, playback offset or external stream is not carried over.
+
+UT99 restores supported .usa slots into /Save before game startup and exports available slots to /Saved Games/UT99 on close. The aggregate limit is 64 MiB. OpenRCT2 uses restorable names for park saves when file metadata does not travel. The fixture validates payload restoration, not whether a particular game build generates a slot. SolidCraft reports its missing engine and checks common external geometry dependencies. Native CAD save/reopen still requires a compatible runtime.
+
+Run scripts/check-storage-coverage.js, scripts/check-game-restore.js, scripts/check-solidcraft-browser.js and scripts/check-webamp-continuity.js with Node and Playwright. The tests use disposable or synthetic storage. Full browser tab restoration requires a supported tab export and restore protocol in the independent Browser.JS engine.

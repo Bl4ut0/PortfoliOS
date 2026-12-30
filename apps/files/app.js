@@ -962,13 +962,14 @@
     }
 
     async function playAudioInWebamp(item) {
+        const owner = window.state.currentUserId;
         await window.openDesktopWindow?.("webamp");
         const webampApp = window.appRegistry?.webamp;
         if (!webampApp || typeof webampApp.playTrack !== "function") {
             window.showDesktopToast?.("Install Webamp from the Store to play this file there.");
             return;
         }
-        await webampApp.playTrack(item.data, item.name);
+        await webampApp.playTrack(item.data, item.name, item.path, owner);
     }
 
     function downloadFileToHost(item) {

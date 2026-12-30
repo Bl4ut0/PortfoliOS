@@ -7,6 +7,36 @@
     let initGeneration = 0;
     const trackUrls = new Set();
 
+    // Only remember the last SystemFS selection. Webamp's own drops and stream URLs stay transient.
+    const preference = owner => "bl4ut0_" + owner + "_WebampTrack";
+    function portable(path) {
+        return typeof path === "string" && path.length <= 1024 &&
+            /^\/(music|documents|downloads)\/.+\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|weba)$/i.test(path) &&
+            !/[?#:\\\x00-\x1f]/.test(path) && !path.includes("//") &&
+            !path.split("/").some(part => part.startsWith("."));
+    }
+
+    function makeTrack(data, title) {
+        const blob = data instanceof Blob ? data : new Blob([data], { type: "audio/mp3" });
+        const url = URL.createObjectURL(blob);
+        trackUrls.add(url);
+        return { metaData: { title, artist: "Local Storage" }, url };
+    }
+
+    async function rememberedTrack(owner) {
+        if (!window.isPrivateUser?.(owner)) return null;
+        const path = window.Storage?.local?.get(preference(owner));
+        if (!portable(path)) return null;
+        try {
+            const file = await window.SystemFS.readFile(path);
+            if (file?.path === path && !file.isDirectory && file.data != null &&
+                file.metadata?.sync !== false && file.metadata?.security?.verdict !== "quarantined") return file;
+        } catch {
+            // An unavailable file should not block a new player or erase a pending restore.
+        }
+        return null;
+    }
+
     async function loadWebampLibrary() {
         if (window.Webamp) return window.Webamp;
         if (libraryPromise) return libraryPromise;
@@ -43,10 +73,11 @@
     }
 
     async function initWebamp(windowEl) {
-        if (webampInstance) return webampInstance;
         if (initPromise) return initPromise;
+        if (webampInstance) return webampInstance;
 
         const generation = ++initGeneration;
+        const owner = window.state?.currentUserId;
         initPromise = (async () => {
             try {
                 const Webamp = await loadWebampLibrary();
@@ -56,8 +87,11 @@
                 const statusEl = windowEl.querySelector(".webamp-status");
                 if (!mountPoint) return null;
 
+                const file = await rememberedTrack(owner);
+                if (generation !== initGeneration || !windowEl.isConnected || owner !== window.state?.currentUserId) return null;
                 const instance = new Webamp({
-                    zIndex: 5
+                    zIndex: 5,
+                    ...(file ? { initialTracks: [makeTrack(file.data, file.name)] } : {})
                 });
                 webampInstance = instance;
                 if (typeof instance.renderInto === "function") {
@@ -66,7 +100,7 @@
                     await instance.renderWhenReady(mountPoint);
                 }
 
-                if (generation !== initGeneration || !windowEl.isConnected) {
+                if (generation !== initGeneration || !windowEl.isConnected || owner !== window.state?.currentUserId) {
                     try {
                         instance.dispose();
                     } catch (error) {}
@@ -119,23 +153,22 @@
             trackUrls.clear();
             delete window.Webamp;
         },
-        playTrack: async (data, name) => {
+        playTrack: async (data, name, path, owner = window.state?.currentUserId) => {
             const windowEl = document.querySelector('[data-window="webamp"]');
-            const instance = webampInstance || (windowEl ? await initWebamp(windowEl) : null);
-            if (!instance) return;
-            let blob = data;
-            if (!(blob instanceof Blob)) {
-                blob = new Blob([blob], { type: "audio/mp3" });
+            if (owner !== window.state?.currentUserId) throw new Error("Workspace changed.");
+            const instance = windowEl ? await initWebamp(windowEl) : null;
+            if (!instance || instance !== webampInstance || owner !== window.state?.currentUserId) return;
+            const track = makeTrack(data, name);
+            instance.setTracksToPlay([track]);
+            for (const url of trackUrls) {
+                if (url !== track.url) {
+                    URL.revokeObjectURL(url);
+                    trackUrls.delete(url);
+                }
             }
-            const url = URL.createObjectURL(blob);
-            trackUrls.add(url);
-            instance.setTracksToPlay([{
-                metaData: {
-                    title: name,
-                    artist: "Local Storage"
-                },
-                url: url
-            }]);
+            if (window.isPrivateUser?.(owner) && portable(path)) {
+                window.Storage.local.set(preference(owner), path);
+            }
         }
     };
 })();

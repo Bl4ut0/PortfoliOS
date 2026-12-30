@@ -69,18 +69,39 @@
         return new ArrayBuffer(0);
     }
 
+    // Cloud restores preserve names and bytes but may omit application metadata.
+    function savePath(record) {
+        const name = record?.name || "";
+        let path = record?.metadata?.runtimePath;
+        if (!path && name.startsWith("park-v2-")) {
+            try { path = decodeURIComponent(name.slice(8)); } catch { return null; }
+        }
+        if (!path && /^(persistent|OpenRCT2)__/.test(name)) {
+            path = "/" + name.replaceAll("__", "/");
+        }
+        return validSavePath(path) ? path : null;
+    }
+
+    function validSavePath(path) {
+        return typeof path === "string" && /^\/(persistent|OpenRCT2)\//.test(path) &&
+            /\.(park|parkseq|sv4|sv6|sc4|sc6|sea)$/i.test(path) &&
+            path.slice(1).split("/").every(part => part && !part.startsWith(".") && !/[\\\x00-\x1f]/.test(part));
+    }
+
     async function readSavedGames() {
         if (!window.SystemFS) return [];
         const items = await window.SystemFS.readDir(SAVE_ROOT);
-        const files = [];
+        const files = new Map();
         for (const item of items) {
             if (item.isDirectory) continue;
             const record = await window.SystemFS.readFile(item.path);
-            const runtimePath = record?.metadata?.runtimePath;
+            const runtimePath = savePath(record);
             if (!record || !runtimePath) continue;
-            files.push({ path: runtimePath, data: await toArrayBuffer(record.data) });
+            if (!files.has(runtimePath) || record.name.startsWith("park-v2-")) {
+                files.set(runtimePath, { path: runtimePath, data: await toArrayBuffer(record.data) });
+            }
         }
-        return files;
+        return [...files.values()];
     }
 
     async function restoreSavedGames(iframe) {
@@ -93,10 +114,9 @@
     }
 
     function systemFileName(runtimePath) {
-        return String(runtimePath || "save.park")
-            .replace(/^\/+/, "")
-            .replace(/[^a-z0-9._-]+/gi, "__")
-            .slice(-180) || "save.park";
+        const name = "park-v2-" + encodeURIComponent(runtimePath);
+        if (name.length > 240) throw new Error("Shorten the OpenRCT2 save path before switching.");
+        return name;
     }
 
     async function persistExportedGames(files) {
@@ -104,7 +124,7 @@
         await ensureSaveWorkspace();
         for (const file of files) {
             const runtimePath = String(file?.path || "");
-            if (!/^\/(?:persistent|OpenRCT2)\//.test(runtimePath) || !file?.data) continue;
+            if (!validSavePath(runtimePath) || !file?.data) throw new Error("Invalid OpenRCT2 save export.");
             const blob = new Blob([file.data], { type: "application/octet-stream" });
             const name = systemFileName(runtimePath);
             await window.SystemFS.writeFile(

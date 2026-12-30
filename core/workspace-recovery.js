@@ -45,6 +45,29 @@ async function safeJson(response, fallback = {}) {
     }
     const recovery={
         decision,mergeSettings,lastSnapshot:null,lastReport:null,
+        async storageCoverage() {
+            const owner = window.state.currentUserId;
+            if (!window.isPrivateUser(owner)) throw new Error('Select a private profile to review storage.');
+            const files = await SystemFS.getAllFiles({metadataOnly:true});
+            SystemFS.assertProfile(owner);
+            const baseline = JSON.parse(localStorage.getItem('portfolios:recovery-base:' + owner) || '{}')?.files || {};
+            const groups = new Map();
+            for (const file of files) {
+                if (file.isDirectory) continue;
+                const base = baseline[file.path];
+                const status = !this.eligible(file.path, file, owner) ? 'excluded'
+                    : file.revision && !base?.deleted && base?.hash && base.localRevision === file.revision
+                        ? 'matched' : 'unconfirmed';
+                const root = file.path.split('/')[1];
+                const label = ['documents','music','Pictures','Saved Games','Downloads','ROMs','apps','home'].includes(root)
+                    ? root : 'Other';
+                if (!groups.has(label)) groups.set(label, { label, matched:0, unconfirmed:0, excluded:0, bytes:0 });
+                const group = groups.get(label);
+                group[status]++;
+                group.bytes += Number(file.size) || 0;
+            }
+            return Array.from(groups.values());
+        },
         eligible(path,record,owner) {
             if(record?.metadata?.sync===false || path==='/' || path.split('/').some(part=>part.startsWith('.')))return false;
             if(['/apps','/ROMs','/etc','/Recovered Sessions'].some(root=>path===root || path.startsWith(root+'/')))return false;

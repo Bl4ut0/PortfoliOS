@@ -836,6 +836,7 @@
     }
 
     async function openInWebamp(path = appState.currentPath) {
+        const sourceOwner = window.state.currentUserId;
         if (!path) {
             setNotice("Select a track first.", true);
             return;
@@ -846,7 +847,7 @@
             await window.openDesktopWindow?.("webamp");
             const webampApp = window.appRegistry?.webamp;
             if (webampApp && typeof webampApp.playTrack === "function") {
-                webampApp.playTrack(blob, record.name);
+                await webampApp.playTrack(blob, record.name, path, sourceOwner);
                 setNotice(`Sent ${record.name} to Webamp.`, true);
             } else {
                 setNotice("Webamp is not ready yet. Try again in a moment.", true);

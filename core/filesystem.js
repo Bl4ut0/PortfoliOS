@@ -878,7 +878,7 @@ window.SystemFS = {
         });
     },
 
-    async getAllFiles() {
+    async getAllFiles({ metadataOnly = false } = {}) {
         const readingUser = window.state?.currentUserId;
         await this.ensureReady();
         this.assertProfile(readingUser);
@@ -895,7 +895,10 @@ window.SystemFS = {
                 const cursor = request.result;
                 if (cursor) {
                     const visible = this.visibleRecord(cursor.value, prefix);
-                    if (visible) files.push(visible);
+                    if (visible) {
+                        const { path, size, revision, isDirectory, metadata } = visible;
+                        files.push(metadataOnly ? { path, size, revision, isDirectory, metadata: { sync: metadata?.sync } } : visible);
+                    }
                     cursor.continue();
                 } else {
                     files.sort((a, b) => a.path.localeCompare(b.path, undefined, { sensitivity: "base" }));

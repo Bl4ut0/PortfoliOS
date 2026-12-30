@@ -1,6 +1,6 @@
 (function() {
     const APP_ID = "ut99";
-    const RUNTIME_URL = "/apps/ut99/runtime/index.php/?v=1.0.93";
+    const RUNTIME_URL = "/apps/ut99/runtime/index.php/?v=2026.12.30.4";
     const MANIFEST_URL = "/apps/ut99/runtime/index.php/gamedata/manifest.json";
     const PRACTICE_MAPS = [
         "Maps/DM-Deck16][.unr",
@@ -486,7 +486,47 @@
         }
     }
 
-    function loadRuntime(windowEl) {
+    const slotRoot = "/Saved Games/UT99";
+    const slotName = /^[a-z0-9_-]{1,96}\.usa$/i;
+    const slotLimit = 64 * 1024 * 1024;
+
+    async function readSlots(owner) {
+        if (!window.SystemFS) return [];
+        const slots = [];
+        let size = 0;
+        for (const item of await window.SystemFS.readDir(slotRoot)) {
+            if (item.isDirectory || !slotName.test(item.name)) continue;
+            if (owner !== window.state.currentUserId) throw new Error("Profile changed.");
+            const record = await window.SystemFS.readFile(slotRoot + "/" + item.name);
+            if (record?.data == null) throw new Error("UT99 save unavailable.");
+            const blob = new Blob([record.data]);
+            size += blob.size;
+            if (!blob.size || size > slotLimit) throw new Error("Check your UT99 save sizes.");
+            slots.push({ name:item.name, bytes:await blob.arrayBuffer() });
+        }
+        return slots;
+    }
+
+    async function saveSlots(windowEl, context = {}) {
+        const frame = getRuntimeFrame(windowEl);
+        if (!frame?.ut99Export) return true;
+        const snapshot = frame.ut99Export;
+        const owner = frame.ut99Owner;
+        const current = () => owner === window.state.currentUserId && snapshot === frame.ut99Export;
+        if (!current()) return false;
+        let size = 0;
+        for (const {name, bytes} of snapshot()) {
+            if (!slotName.test(name) || !bytes?.byteLength || !current()) return false;
+            size += bytes.byteLength;
+            if (size > slotLimit) throw new Error("UT99 save slots exceed 64 MiB.");
+            const blob = new Blob([bytes], {type:"application/octet-stream"});
+            await window.SystemFS.writeFile(slotRoot + "/" + name, name, slotRoot, blob, blob.size, blob.type, false);
+        }
+        context.verifyBeforeClose?.(current);
+        return current();
+    }
+
+    async function loadRuntime(windowEl) {
         const iframe = getRuntimeFrame(windowEl);
         if (!iframe) return;
 
@@ -495,6 +535,12 @@
             windowEl.dataset.ut99Loaded = "false";
             windowEl.dataset.ut99BootComplete = "false";
             setBootStatus(windowEl, "Launching runtime");
+            const owner = window.state.currentUserId;
+            const signal = runtimeAbort.signal;
+            const slots = await readSlots(owner);
+            if (signal.aborted || owner !== window.state.currentUserId) return;
+            iframe.ut99Owner = owner;
+            iframe.ut99Slots = slots;
             iframe.src = iframe.dataset.src;
         } else if (windowEl.dataset.ut99Loaded === "true") {
             setBootVisible(windowEl, false);
@@ -612,7 +658,10 @@
                     }
                 });
             }
-            loadRuntime(windowEl);
+            loadRuntime(windowEl).catch(error => {
+                setBootStatus(windowEl, "Save restore failed. Close and reopen to retry.");
+                console.error("UT99 restore failed", error);
+            });
             reportRuntimeAssetScope(windowEl);
             window.syncGameIframe?.(windowEl);
             postRuntimeVolume(windowEl);
@@ -637,6 +686,7 @@
             focusRuntimeFrame(windowEl, 120);
             postRuntimeVolume(windowEl);
         },
+        beforeClose: saveSlots,
         onClose: (windowEl) => {
             releaseUt99PointerCapture("close", { silent: true });
             window.clearTimeout(Number(windowEl?.dataset.ut99FallbackTimer || 0));
@@ -650,7 +700,7 @@
                 unregisterAudio = null;
             }
             const iframe = getRuntimeFrame(windowEl);
-            if (iframe) iframe.src = "about:blank";
+            if (iframe) { delete iframe.ut99Export; delete iframe.ut99Slots; delete iframe.ut99Owner; iframe.src = "about:blank"; }
         }
     };
 })();

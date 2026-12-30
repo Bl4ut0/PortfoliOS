@@ -243,6 +243,47 @@ function updateGDriveUI() {
 
 // Google Drive Actions Logic
 function initGDriveSettings() {
+    const coverage = document.getElementById("settings-storage-coverage");
+    if (coverage) {
+        const results = coverage.querySelector("[data-results]");
+        const scan = coverage.querySelector("[data-scan]");
+        results.replaceChildren();
+        scan.onclick = async () => {
+            const owner = window.state.currentUserId;
+            scan.disabled = true;
+            results.textContent = "Checking local files...";
+            try {
+                const groups = await window.WorkspaceRecovery.storageCoverage();
+                if (owner !== window.state.currentUserId) return;
+                if (!groups.length) { results.textContent = "No local files found."; return; }
+                const table = document.createElement("table");
+                table.style.width = "100%";
+                table.setAttribute("aria-label", "SystemFS file counts by checkpoint status");
+                const header = table.createTHead().insertRow();
+                for (const label of ["Folder","Matched","Unconfirmed","Excluded","Local size"]) {
+                    const cell = document.createElement("th");
+                    cell.scope = "col";
+                    cell.textContent = label;
+                    header.append(cell);
+                }
+                const body = table.createTBody();
+                for (const group of groups) {
+                    const row = body.insertRow();
+                    for (const value of [group.label,group.matched,group.unconfirmed,group.excluded,group.bytes.toLocaleString()+" B"]) {
+                        const cell = row.insertCell();
+                        cell.style.textAlign = "center";
+                        cell.textContent = value;
+                    }
+                }
+                results.replaceChildren(table);
+            } catch (error) {
+                results.textContent = window.isPrivateUser(owner) ? "Could not read local storage or checkpoint history." : error.message;
+            } finally {
+                scan.disabled = false;
+                if (owner !== window.state.currentUserId) results.replaceChildren();
+            }
+        };
+    }
     const connectBtn = document.getElementById("settings-gdrive-connect-btn");
     const disconnectBtn = document.getElementById("settings-gdrive-disconnect-btn");
     const syncBtn = document.getElementById("settings-gdrive-sync-btn");

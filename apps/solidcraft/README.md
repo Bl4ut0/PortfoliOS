@@ -1,5 +1,7 @@
 # SolidCraft for PortfoliOS
 
+The launcher is installed but the editor runtime is absent as of 2026-12-30. These capabilities require a compatible runtime. Do not rely on this adapter to save CAD projects until a native save and reopen test passes.
+
 SolidCraft is an open-source, parametric 3D CAD (Computer-Aided Design) application built entirely in pure Rust, designed for high-performance desktop and WebAssembly (WebGL2/WebGPU) in-browser execution.
 
 - **Upstream Website:** [solidcraft.io](https://solidcraft.io/)
@@ -7,7 +9,7 @@ SolidCraft is an open-source, parametric 3D CAD (Computer-Aided Design) applicat
 - **PortfoliOS App ID:** `solidcraft`
 - **Category:** Productivity / 3D CAD & Modeling
 
-## Key Features
+## Planned engine features
 
 - **Parametric Feature Timeline:** Full history tree supporting 2D sketches with geometric constraints, dimensional expressions, and 3D operations (extrude, revolve, loft, sweep, fillet, chamfer, shell, linear/circular patterns). Changing any dimension automatically triggers a dynamic model rebuild.
 - **Pure Rust Engine:** Compiled to WebAssembly for client-side execution in PortfoliOS without requiring external server compute.
@@ -17,7 +19,7 @@ SolidCraft is an open-source, parametric 3D CAD (Computer-Aided Design) applicat
   - CAD interchange: STEP (`.step`, `.stp`), IGES (`.iges`, `.igs`)
   - 3D manufacturing & mesh: 3MF (`.3mf`), STL (`.stl`), OBJ (`.obj`), glTF/GLB (`.gltf`, `.glb`), DXF (`.dxf`)
 
-## PortfoliOS Integration Contract
+## Intended PortfoliOS integration
 
 1. **File Explorer (`apps/files`):**
    - Direct double-click launch for all CAD and 3D geometry files (`.solidcraft`, `.step`, `.stp`, `.iges`, `.igs`, `.stl`, `.3mf`, `.obj`, `.gltf`, `.glb`, `.dxf`).

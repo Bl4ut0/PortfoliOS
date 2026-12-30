@@ -18,10 +18,12 @@
         if (!bytes.byteLength || bytes.byteLength > LIMIT) throw new Error('Choose a file up to 64 MiB.');
         const result = await SecurityKernel.importFile({path:record.path,name:record.name,parent:record.parent,data:bytes,size:bytes.byteLength,type:record.type || 'application/octet-stream',source,options:{metadata:record.metadata || {},documentPolicy:config.id==='vectorcraft'?'passive-svg':undefined}});
         assert(); if (result.status !== 'accepted') throw new Error('File quarantined. Review it in Security Center.');
+        config.checkPortableFile?.(record.name, bytes);
         return {name:safe(record.name),bytes,type:record.type || 'application/octet-stream'};
       }
       async function imported(file) {
         assert(); if (!file || file.size > LIMIT) throw new Error('Choose a file up to 64 MiB.');
+        if (config.checkPortableFile) { config.checkPortableFile(file.name, await file.arrayBuffer()); assert(); }
         const folder='/documents/'+config.title, name=safe(file.name); await SystemFS.ensureDirectory(folder); assert();
         let path=folder+'/'+name;
         if (await SystemFS.readFile(path)) path=folder+'/'+crypto.randomUUID().slice(0,8)+'-'+name;
@@ -45,6 +47,7 @@
         assert(); const name=safe(message.name); let path=message.saveAs ? null : (message.targetPath || paths.get(name));
         if (!path && (flushing || message.autosave)) { const folder='/documents/'+config.title; await SystemFS.ensureDirectory(folder); assert(); path=folder+'/'+name; if(await SystemFS.readFile(path)) path=folder+'/'+crypto.randomUUID().slice(0,8)+'-'+name; }
         if (!path) { const choice=await SystemFS.showSaveDialog({title:'Save '+config.title+' file',defaultName:name,folder:'/documents/'+config.title,signal:abort.signal}); assert(); if (!choice) { failures.delete(message.id); say('Save cancelled.'); return; } path=choice.path; }
+        config.checkPortableFile?.(SystemFS.getName(path),message.bytes);
         message.targetPath=path; assert();
         const result=await SecurityKernel.importFile({path,name:SystemFS.getName(path),parent:SystemFS.getParentPath(path),data:message.bytes,size:message.bytes.byteLength,type:message.mime || 'application/octet-stream',source:config.id+'-output',options:{documentPolicy:config.id==='vectorcraft'?'passive-svg':undefined}}); assert();
         if(result.status!=='accepted') throw new Error('Output quarantined. Review it in Security Center.');
@@ -130,7 +133,19 @@
         close(){alive=false;clearTimeout(timer);abort.abort();for(const r of requests.values()){clearTimeout(r.timeout);r.reject(new Error('Editor closed.'));}requests.clear();frame.remove();sessions.delete(root);}
       });
       timer=setTimeout(()=>{if(!ready){frame.removeAttribute('src');say('Startup timed out. Close and reopen to retry.');root.querySelector('[data-craft-loading]').textContent='Startup timed out. Close and reopen to retry.';}},90000);
-      frame.src='apps/'+config.id+'/runtime/index.php/host.html?host=parent&fresh=1'+(config.id==='lightcraft'?'&store=idb&workers=0':config.id==='effectcraft'?'&empty&home&frameworkers=1&webgl':'');
+      const runtime='apps/'+config.id+'/runtime/index.php/host.html?host=parent&fresh=1'+(config.id==='lightcraft'?'&store=idb&workers=0':config.id==='effectcraft'?'&empty&home&frameworkers=1&webgl':'');
+      if (!config.probeRuntime) frame.src=runtime;
+      else fetch(runtime,{method:'HEAD',signal:abort.signal,cache:'no-store'}).then(response=>{
+        if (!current()) return;
+        if (!response.ok) throw new Error('Runtime unavailable');
+        frame.src=runtime;
+      }).catch(()=>{
+        if (!current()) return;
+        clearTimeout(timer);
+        const message=config.title+' is unavailable on this server. Your files remain in Files. Close and reopen to retry.';
+        say(message);
+        root.querySelector('[data-craft-loading]').textContent=message;
+      });
     }
     window.appRegistry[config.id]={title:config.title,icon:config.icon,windowClass:config.id+'-window document-window',renderBody:()=>`<main class="craft-host"><p data-craft-status role="status">Loading ${config.title}â¦</p><div data-craft-loading>Loading ${config.title}â¦</div><button type="button" data-craft-retry hidden>Retry save</button><iframe title="${config.title} editor" sandbox="allow-scripts allow-downloads" referrerpolicy="no-referrer"></iframe></main>`,onOpen:mount,beforeClose:(root,context)=>sessions.get(root)?.beforeClose(context),onClose:root=>sessions.get(root)?.close()};
   };
