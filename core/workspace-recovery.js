@@ -68,6 +68,28 @@ async function safeJson(response, fallback = {}) {
             }
             return Array.from(groups.values());
         },
+        async recoveryCandidates(owner) {
+            SystemFS.assertProfile(owner);
+            if (!window.isPrivateUser(owner)) throw new Error('Open a private profile first.');
+            const records = await SystemFS.getAllFiles({metadataOnly:true});
+            SystemFS.assertProfile(owner);
+            return records.filter(file => this.canCheckpoint(file, owner));
+        },
+        canCheckpoint(file, owner) {
+            return file && !file.isDirectory && file.revision &&
+                ['/documents/', '/music/', '/Saved Games/', '/Pictures/'].some(prefix => file.path.startsWith(prefix)) &&
+                this.eligible(file.path, file, owner);
+        },
+        async checkpointFile(owner, candidate) {
+            SystemFS.assertProfile(owner);
+            if (!window.isPrivateUser(owner) || !this.canCheckpoint(candidate,owner)) throw new Error('Choose a private workspace file.');
+            const file = await SystemFS.readFile(candidate.path);
+            SystemFS.assertProfile(owner);
+            if (!this.canCheckpoint(file,owner) || file.revision !== candidate.revision) throw new Error('File changed. Refresh the file list.');
+            const id = new Date().toISOString().replace(/:/g,'-') + '-' + crypto.randomUUID();
+            await this.preserve(file,id,owner);
+            SystemFS.assertProfile(owner);
+        },
         storageArea(path) {
             const [, root, folder, name] = path.split('/');
             if (root === 'Saved Games') {
@@ -335,8 +357,8 @@ async function safeJson(response, fallback = {}) {
             dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
             (document.body.dataset.view==='mobile' ? document.getElementById('mobile-device') || document.body : document.body).append(dialog);dialog.showModal();
             const local=(await SystemFS.getAllFiles()).filter(record=>record.metadata?.kind==='session-conflict' && !record.isDirectory);
-            for(const record of local)add('Local copy: '+(record.metadata.originalPath || record.path),()=>this.restoreCopy(record,blobOf(record),owner));
-            if(!local.length)status.textContent='No conflicting local copies on this device.';
+            for(const record of local)add('Local copy: '+(record.metadata.originalPath || record.path)+' ('+new Date(record.lastModified).toLocaleString()+')',()=>this.restoreCopy(record,blobOf(record),owner));
+            if(!local.length)status.textContent='No local recovery copies on this device.';
             dialog.querySelector('[data-drive]').onclick=async event=>{
                 const button=event.currentTarget;button.disabled=true;
                 try {

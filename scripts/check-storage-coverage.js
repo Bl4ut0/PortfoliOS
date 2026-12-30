@@ -47,6 +47,16 @@ const server=http.createServer((req,res)=>{const name=decodeURIComponent(new URL
    await panel.getByRole('cell',{name:app,exact:true}).waitFor();
   }
   assert(!/test.usa|test.txt/.test(await panel.innerText()));
+  await panel.locator('[data-files]').click();
+  const picker=panel.getByLabel('File for local recovery');
+  await picker.selectOption({label:'/documents/changed.txt'});
+  assert(!await picker.innerText().then(s=>s.includes('excluded.txt')));
+  await panel.getByText('Keep local copy').click();
+  await panel.getByText(/Local copy saved/).waitFor();
+  assert.equal(await p.evaluate(async()=>{
+   const copy=(await SystemFS.getAllFiles()).find(f=>f.metadata?.originalPath==='/documents/changed.txt');
+   return copy.metadata.sync===false && await readFilesystemRecordText(copy)==='abc';
+  }),true);
   await p.evaluate(()=>localStorage.setItem('portfolios:recovery-base:'+state.currentUserId,'{'));
   await panel.locator('[data-scan]').click();
   await panel.getByText(/Could not read/).waitFor();

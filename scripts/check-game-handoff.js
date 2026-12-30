@@ -32,16 +32,26 @@ const document = {
     body:{appendChild(target){message({source:target.contentWindow,origin,data:{method:'storage',files:[['slot.sv',bytes]]}});}}
 };
 const env = vm.createContext({window:host,document,crypto,console,Blob,ArrayBuffer,Uint8Array,files,
-    localStorage:{length:1,key:()=> 'Quake.id1/slot.sav',getItem:()=> 'abc'}});
+    localStorage:{getItem:()=>null}});
 function load(file){
     const source=fs.readFileSync('apps/'+file,'utf8').replace('let doomInstance = null;', 'let doomInstance = {FS:files};');
     vm.runInContext(source,env,{filename:file});
 }
 (async()=>{
     load('_shared/iframe-game.js');
+    host.SystemFS.readDir=async()=>[];
+    frame.dataset={bound:'1'};
+    root.isConnected=true;
+    let quake;
+    const factory=host.createIframeGameApp;
+    host.createIframeGameApp=config=>{if(config.id==='quake')quake=config;return factory(config);};
     for(const id of ['quake','diablo','duke32','openrct2','doomsource']){
         load(id+'/app.js');
         const app=host.appRegistry[id];
+        if(id==='quake'){
+            await quake.beforeLoad(root,{signal:{aborted:false}});
+            frame.quakeStorage.setItem('Quake.id1/slot.sav','abc');
+        }
         let verify;
         const save=()=>app.beforeClose(root,{autoSave:true,verifyBeforeClose:fn=>{verify=fn;}});
         fail=true;

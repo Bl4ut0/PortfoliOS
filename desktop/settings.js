@@ -313,6 +313,43 @@ function initGDriveSettings() {
                         inventory.append(item);
                     }
                     results.append(inventory);
+                    const recovery = document.createElement("section");
+                    recovery.innerHTML = '<h4>Local recovery</h4><p>Keep a separate copy of a saved file on this device. Copies use local space and are excluded from Drive sync.</p><button type="button" class="settings-btn" data-files>Choose a file</button> <button type="button" class="settings-btn" data-review>Review recovery copies</button><div data-picker></div><p role="status"></p>';
+                    results.append(recovery);
+                    const status = recovery.querySelector('[role=status]');
+                    const picker = recovery.querySelector('[data-picker]');
+                    const valid = () => recovery.isConnected && owner === window.state.currentUserId;
+                    recovery.querySelector('[data-review]').onclick = () => {
+                        if (valid()) window.WorkspaceRecovery.openReview().catch(error => status.textContent = error.message);
+                    };
+                    recovery.querySelector('[data-files]').onclick = async () => {
+                        if (!valid()) return;
+                        picker.replaceChildren();
+                        try {
+                            const files = await window.WorkspaceRecovery.recoveryCandidates(owner);
+                            if (!valid()) return;
+                            status.textContent = files.length ? "" : "No eligible documents, music, pictures or game saves.";
+                            if (!files.length) return;
+                            const select = document.createElement("select");
+                            select.setAttribute("aria-label","File for local recovery");
+                            select.style.maxWidth = "100%";
+                            for (const file of files) select.add(new Option(file.path));
+                            const save = document.createElement("button");
+                            save.type = "button";
+                            save.className = "settings-btn";
+                            save.textContent = "Keep local copy";
+                            save.onclick = async () => {
+                                if (!valid()) return;
+                                save.disabled = true;
+                                try {
+                                    await window.WorkspaceRecovery.checkpointFile(owner,files[select.selectedIndex]);
+                                    picker.replaceChildren();
+                                    status.textContent = "Local copy saved. Use Review recovery copies to restore it.";
+                                } catch (error) { status.textContent = error.message; save.disabled = false; }
+                            };
+                            picker.replaceChildren(select,save);
+                        } catch (error) { status.textContent = error.message; }
+                    };
                 }
             } catch (error) {
                 results.textContent = window.isPrivateUser(owner) ? "Could not read local storage or checkpoint history." : error.message;

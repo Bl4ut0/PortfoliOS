@@ -40,3 +40,18 @@ The [upstream v0.78.0 release](https://github.com/tangency-labs/solidcraft/relea
 The [web entry point](https://github.com/tangency-labs/solidcraft/blob/318a4414547e57c9b0b740f4b11eef6e08ffc9c9/apps/solidcraft-web/index.html) references a compute worker and an offline cache. A PortfoliOS import needs an asset manifest, license and [branding review](https://github.com/tangency-labs/solidcraft/blob/318a4414547e57c9b0b740f4b11eef6e08ffc9c9/LICENSE-BRAND), and a sandbox-compatible host implementing the shared Craft message protocol. Verify that the actual model, including edits, reaches SystemFS and reopens in a fresh private context. Do not enable the runtime from an HTTP success check alone.
 
 The single-file adapter rejects common external glTF/GLB and OBJ dependencies and checks ASCII DXF block references, raster images and underlays. Convert binary DXF to ASCII before attempting transfer. These checks cannot establish complete assembly fidelity. Run `node scripts/check-solidcraft-browser.js` for host fixtures.
+
+## Offline candidate preflight
+
+Run from the PortfoliOS repository root with Node. Use a separate unpacked release directory and staged host directory, outside the public web tree.
+
+```sh
+node scripts/check-solidcraft-runtime.js --self-test
+node scripts/check-solidcraft-runtime.js ./candidate ./staged-host ./solidcraft-web-0.78.0.zip
+```
+
+The optional third argument verifies the original archive against the pinned release digest. Without it, the candidate manifest only checks internal consistency. The checker does not unpack, install or execute candidate files. An error exits nonzero. Running without arguments checks the current runtime directory and should fail while the engine is absent.
+
+- Upstream checks follow the [build manifest generator](https://github.com/tangency-labs/solidcraft/blob/318a4414547e57c9b0b740f4b11eef6e08ffc9c9/xtask/src/web_offline.rs). They cover listed sizes and SHA-256 hashes, entry HTML, worker, loader and WASM header. The checker caps the listed payload at 1 GiB and control files at 4 MiB. Unlisted files and lazy assets require separate review.
+- Stage the proposed adapter as `index.php`, `host.html` and `host-bridge.js` in the host directory. For a PHP-routed bridge, supply a copy of its source in staging. The launcher expects the route `index.php/host.html`. The current [shared bridge](../_shared/craft-host.js) lacks a SolidCraft project extension mapping and a verified native save operation.
+- Static marker checks are advisory. Verify worker startup inside the opaque iframe, handling unavailable service-worker storage, file delivery through `craft:file-result`, completion of `craft:flush` only after the host acknowledges the saved project with `craft:saved`, and rejection of edits made during that wait. Confirm a modified model reopens from SystemFS in a fresh profile before publishing.

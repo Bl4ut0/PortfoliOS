@@ -31,77 +31,87 @@
         return output;
     }
 
-    function getQuakeSaveEntries() {
-        const entries = [];
-        for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            const match = key && key.match(/^Quake\.([^/]+)\/(.+\.sav)$/i);
-            if (!match) continue;
-
-            entries.push({
-                key,
-                gameDir: match[1],
-                fileName: match[2],
-                value: localStorage.getItem(key) || ""
-            });
-        }
-        return entries;
-    }
-
-    async function syncQuakeSavesToSystemFS() {
-        if (!window.SystemFS) return;
-
-        const entries = getQuakeSaveEntries();
-        if (!entries.length) return;
-
+    // The standalone engine still owns legacy Quake.* keys. Embedded games use
+    // only this workspace's files and unflushed, owner-scoped local edits.
+    const slot = /^Quake\.([a-z0-9_-]+)\/([a-z0-9_. -]+\.sav)$/i;
+    async function restoreQuakeSavesFromSystemFS(frame, owner, signal) {
+        const prefix = "portfolios:quake-pending:" + encodeURIComponent(owner) + ":";
+        const current = () => owner === window.state.currentUserId;
+        const assertOwner = () => { if (!current()) throw Error("Quake workspace changed."); };
+        const slots = new Map();
         await window.SystemFS.ensureSavedGameDirectory("Quake");
-        const gameDirs = new Set(entries.map((entry) => entry.gameDir));
-        for (const gameDir of gameDirs) {
-            await window.SystemFS.ensureDirectory(`${QUAKE_SAVE_ROOT}/${gameDir}`, { silent: true });
-        }
-
-        for (const entry of entries) {
-            const parent = `${QUAKE_SAVE_ROOT}/${entry.gameDir}`;
-            const blob = binaryStringToBlob(entry.value);
-            await window.SystemFS.writeFile(
-                `${parent}/${entry.fileName}`,
-                entry.fileName,
-                parent,
-                blob,
-                blob.size,
-                "application/octet-stream",
-                false,
-                {
-                    metadata: {
-                        game: "quake",
-                        storageKey: entry.key,
-                        gameDir: entry.gameDir
-                    }
-                }
-            );
-        }
-    }
-
-    async function restoreQuakeSavesFromSystemFS() {
-        if (!window.SystemFS) return;
-
-        await window.SystemFS.ensureSavedGameDirectory("Quake");
-        const gameDirs = await window.SystemFS.readDir(QUAKE_SAVE_ROOT);
-        for (const dir of gameDirs) {
-            if (!dir.isDirectory) continue;
-
-            const files = await window.SystemFS.readDir(dir.path);
-            for (const file of files) {
-                if (file.isDirectory || !/\.sav$/i.test(file.name)) continue;
-                const record = await window.SystemFS.readFile(file.path);
-                if (!record) continue;
-
-                const storageKey = record.metadata?.storageKey || `Quake.${dir.name}/${file.name}`;
-                if (localStorage.getItem(storageKey) !== null) continue;
-                const binaryString = await dataToBinaryString(record.data);
-                localStorage.setItem(storageKey, binaryString);
+        assertOwner();
+        for (const dir of await window.SystemFS.readDir(QUAKE_SAVE_ROOT)) {
+            assertOwner();
+            if (!dir.isDirectory || !/^[a-z0-9_-]+$/i.test(dir.name)) continue;
+            for (const file of await window.SystemFS.readDir(QUAKE_SAVE_ROOT + "/" + dir.name)) {
+                assertOwner();
+                const key = "Quake." + dir.name + "/" + file.name;
+                if (file.isDirectory || !slot.test(key)) continue;
+                const record = await window.SystemFS.readFile(QUAKE_SAVE_ROOT + "/" + dir.name + "/" + file.name);
+                if (record) slots.set(key, await dataToBinaryString(record.data));
             }
         }
+        assertOwner();
+        const pending = new Map();
+        if (window.isPrivateUser?.(owner)) {
+            for (let i = 0; i < localStorage.length; i++) {
+                const raw = localStorage.key(i);
+                if (!raw?.startsWith(prefix)) continue;
+                const key = raw.slice(prefix.length);
+                if (!slot.test(key)) continue;
+                const value = localStorage.getItem(raw);
+                if (value) { slots.set(key, value); pending.set(key, value); }
+            }
+        }
+        if (signal.aborted) throw Error("Quake launch cancelled.");
+        frame.quakeStorage = {
+            getItem(key) {
+                assertOwner();
+                return slots.get(key) ?? (slot.test(key) ? null : localStorage.getItem(prefix + key));
+            },
+            setItem(key, value) {
+                assertOwner();
+                if (!key.startsWith("Quake.")) return;
+                const text = String(value);
+                if (slot.test(key)) {
+                    if (window.isPrivateUser?.(owner)) localStorage.setItem(prefix + key, text);
+                    pending.set(key, text);
+                }
+                else if (window.isPrivateUser?.(owner)) localStorage.setItem(prefix + key, text);
+                slots.set(key, text);
+            },
+            removeItem(key) {
+                assertOwner();
+                slots.delete(key);
+                pending.delete(key);
+                localStorage.removeItem(prefix + key);
+            },
+            async flush() {
+                assertOwner();
+                for (const [key, value] of Array.from(pending)) {
+                    const [, gameDir, name] = slot.exec(key);
+                    const parent = QUAKE_SAVE_ROOT + "/" + gameDir;
+                    const blob = binaryStringToBlob(value);
+                    await window.SystemFS.ensureDirectory(parent, {silent:true});
+                    assertOwner();
+                    await window.SystemFS.writeFile(parent + "/" + name, name, parent, blob, blob.size,
+                        blob.type, false, {metadata:{game:"quake",storageKey:key,gameDir}});
+                    assertOwner();
+                    if (pending.get(key) === value) {
+                        pending.delete(key);
+                        if (localStorage.getItem(prefix + key) === value) localStorage.removeItem(prefix + key);
+                    }
+                }
+                if (pending.size) throw Error("A Quake save changed during handoff. Retry saving.");
+            }
+        };
+    }
+
+    async function syncQuakeSavesToSystemFS(windowEl) {
+        const storage = windowEl.querySelector("iframe")?.quakeStorage;
+        if (!storage) throw Error("Quake save storage is not ready.");
+        await storage.flush();
     }
 
     const PAK_PATH = "/apps/quake/id1/pak0.pak";
@@ -145,7 +155,13 @@
         if (signal.aborted || !windowEl.isConnected || window.state.currentUserId !== owner) return false;
         setup.hidden = available;
         if (!available) return false;
-        await restoreQuakeSavesFromSystemFS();
+        try {
+            await restoreQuakeSavesFromSystemFS(windowEl.querySelector("iframe"), owner, signal);
+        } catch (error) {
+            setup.hidden = false;
+            status.textContent = error.message;
+            return false;
+        }
     }
 
     window.appRegistry.quake = window.createIframeGameApp({
@@ -153,7 +169,7 @@
         title: "quake.exe",
         icon: "fa-solid fa-bolt",
         windowClass: "quake-window game-window",
-        iframeSrc: "quake/index.php?v=1.0.22",
+        iframeSrc: "quake/index.php?v=2026.12.30.5",
         saveDelay: 600,
         controlsHtml: `
             <li><kbd>WASD</kbd><span>move</span><kbd>Mouse</kbd><span>look</span></li>

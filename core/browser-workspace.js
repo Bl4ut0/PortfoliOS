@@ -94,7 +94,7 @@
         </section>`;
     }
     // The v1 engine bridge exposes no live tabs. Keep only explicitly supplied HTTPS origins.
-    function mountSavedSites(panel, owner, validOwner, signal) {
+    function mountSavedSites(panel, owner, validOwner, signal, activeFrame) {
         if (!panel || !window.isPrivateUser?.(owner)) return;
         const key = 'bl4ut0_' + owner + '_BrowserSavedSites';
         const form = panel.querySelector('form'), input = form.querySelector('input');
@@ -161,6 +161,59 @@
         }, { signal });
         signal.addEventListener('abort', () => { panel.hidden = true; list.replaceChildren(); input.value = ''; }, {once:true});
         panel.hidden = false;
+        const actions = document.createElement('div');
+        actions.hidden = true;
+        actions.innerHTML = '<p>Transfer up to 20 HTTPS sites. Only domain and port are kept. Paths, sign-ins and page state stay behind.</p><button type="button" data-collect>Save open sites</button> <button type="button" data-open-sites>Open saved sites in Portal</button>';
+        panel.append(actions);
+        let pending;
+        function reset() {
+            clearTimeout(pending?.timer);
+            pending = null;
+            actions.hidden = true;
+        }
+        actions.onclick = event => {
+            const frame = activeFrame();
+            if (!frame || !validOwner() || pending || !event.target.matches('button')) return;
+            const collect = event.target.hasAttribute('data-collect');
+            const requestId = 'tabs-' + crypto.randomUUID();
+            const payload = {source:'portfolios-browser-host',workspace:owner,requestId,type:collect?'tabs-export':'tabs-import'};
+            if (!collect) {
+                try { payload.origins = read(); } catch { status.textContent = 'Saved sites unavailable.'; return; }
+                if (!payload.origins.length) { status.textContent = 'Save a site first.'; return; }
+            }
+            pending = {requestId,collect,timer:setTimeout(()=>{
+                pending=null;
+                status.textContent='Portal did not respond. Try again.';
+            },8000)};
+            frame.postMessage(payload,location.origin);
+        };
+        signal.addEventListener('abort',reset,{once:true});
+        return {
+            reset,
+            ready(data) { actions.hidden = !Array.isArray(data.capabilities) || !data.capabilities.includes('tab-origins-v1'); },
+            result(data) {
+                if (!pending || pending.requestId !== data.requestId || data.workspace !== owner) return;
+                const {collect,timer}=pending;
+                clearTimeout(timer);
+                pending=null;
+                if (data.error) { status.textContent='Portal could not complete the transfer.'; return; }
+                if (!collect) {
+                    status.textContent=Number.isInteger(data.opened) ? 'New tabs opened: '+data.opened : 'Transfer failed.';
+                    return;
+                }
+                try {
+                    if (!Array.isArray(data.origins) || data.origins.length>20 || data.origins.some(x=>!x || origin(x)!==x)) throw Error();
+                    const existing=read();
+                    const sites=[...new Set([...existing,...data.origins])];
+                    if (sites.length>20) { status.textContent='Remove saved sites to make room. No changes made.'; return; }
+                    if (sites.length===existing.length) { status.textContent='No new HTTPS sites.'; return; }
+                    if (!window.Storage.local.set(key,JSON.stringify(sites))) throw Error();
+                    render(sites);
+                    status.textContent='Sites added: '+(sites.length-existing.length);
+                    void window.savePreferencesToFilesystem?.();
+                } catch { status.textContent='Could not save open sites.'; }
+            }
+        };
     }
     function mount(root, options = {}) {
         const owner = profile(), aborter = new AbortController(), signal = aborter.signal;
@@ -202,7 +255,7 @@
         let relayFrame = null, relayTimer = null, activeProvider = null, connection = readConnection(owner);
         const message = text => { if (!disposed) find('[data-web-message]').textContent = text || ''; };
         const validOwner = () => !disposed && profile() === owner;
-        mountSavedSites(find('[data-saved-sites]'), owner, validOwner, signal);
+        const transfer = mountSavedSites(find('[data-saved-sites]'), owner, validOwner, signal, () => activeProvider === 'browserjs' && relayFrame?.contentWindow);
         function saveChoice() {
             try {
                 if (providers.find(p => p.id === selected)?.url) return;
@@ -257,6 +310,7 @@
         }
         function stopRelay() {
             clearTimeout(relayTimer); relayTimer = null;
+            transfer?.reset();
             relayFrame?.remove(); relayFrame = null;
             find('[data-web-relay]').hidden = true;
             find('[data-web-recover]').hidden = true;
@@ -388,6 +442,8 @@
             if (!validOwner()) return;
             if (event.origin === location.origin && event.source === relayFrame?.contentWindow && activeProvider === 'browserjs' && event.data?.source === 'portfolios-browser') {
                 const data = event.data;
+                if (data.type === 'tabs-result') return transfer?.result(data);
+                if (data.type === 'ready') transfer?.ready(data);
                 if (!['ready', 'configure', 'options'].includes(data.type) || typeof data.requestId !== 'string') return;
                 let error = null;
                 if (data.type === 'configure') {

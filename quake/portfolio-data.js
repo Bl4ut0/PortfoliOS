@@ -1,3 +1,7 @@
+// Classic WebQuake scripts resolve this lexical binding when they access slot storage.
+// A missing embedded bridge must never fall back to a different profile's slots.
+const localStorage = window.parent === window ? window.localStorage : window.frameElement?.quakeStorage;
+
 // Load device-local PAK data asynchronously before WebQuake's synchronous engine starts.
 (function () {
     // Legacy sound channels do not await play(); pauses/reloads can reject it.
