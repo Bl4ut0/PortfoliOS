@@ -31,7 +31,7 @@
                 if (event.source !== iframe.contentWindow) return;
                 if (event.origin !== window.location.origin) return;
                 if (!event.data || event.data.method !== "storage") return;
-                cleanup(event.data.files || new Map());
+                cleanup(event.data.files);
             };
 
             iframe.hidden = true;
@@ -40,13 +40,13 @@
                 try {
                     iframe.contentWindow.postMessage({ method: "transfer" }, window.location.origin);
                 } catch (error) {
-                    cleanup(new Map());
+                    cleanup(null);
                 }
             });
-            iframe.addEventListener("error", () => cleanup(new Map()));
+            iframe.addEventListener("error", () => cleanup(null));
             window.addEventListener("message", handleMessage);
             document.body.appendChild(iframe);
-            window.setTimeout(() => cleanup(new Map()), 5000);
+            window.setTimeout(() => cleanup(null), 5000);
         });
     }
 
@@ -61,6 +61,7 @@
         if (!window.SystemFS) return;
 
         const files = await getDiabloStorageSnapshot();
+        if (!files) throw new Error("Diablo save storage did not respond. Retry before switching.");
         const saveEntries = storageEntries(files).filter(([name]) => /\.sv$/i.test(String(name)));
         if (!saveEntries.length) return;
 

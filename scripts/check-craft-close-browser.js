@@ -52,6 +52,21 @@ const {chromium}=require(process.env.PORTFOLIOS_PLAYWRIGHT || 'playwright');
    }
    await page.evaluate(id=>appRegistry[id].onClose(document.getElementById('root')),id);
   }
+  await page.evaluate(()=>{
+   const root=document.getElementById('root');
+   registerCraftEditor({id:'photocraft',title:'PhotoCraft',types:[]});
+   const app=appRegistry.photocraft;root.innerHTML=app.renderBody();app.onOpen(root);
+   root.querySelector('iframe').srcdoc='<script>onmessage=({data})=>{if(data.type==="craft:flush")parent.postMessage({type:"craft:result",id:data.id,ok:true},"*")};parent.postMessage({type:"craft:ready"},"*")</script>';
+  });
+  await page.getByText('Editor ready',{exact:true}).waitFor({timeout:10000});
+  assert.deepEqual(await page.evaluate(async()=>{
+   const root=document.getElementById('root'),app=appRegistry.photocraft;
+   let verify;
+   const ok=await app.beforeClose(root,{autoSave:true,verifyBeforeClose:fn=>{verify=fn;}});
+   const ready=verify();
+   window.dispatchEvent(new MessageEvent('message',{source:root.querySelector('iframe').contentWindow,origin:'null',data:{type:'craft:activity'}}));
+   const after=verify();app.onClose(root);return [ok,ready,after];
+  }),[true,true,false],'Late editor activity vetoes closing');
   for(const id of ['pdfcraft','vscode']){
    await page.addScriptTag({path:require('node:path').resolve(__dirname,'../apps/'+id+'/app.js')});
    await page.evaluate(id=>{

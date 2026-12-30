@@ -88,3 +88,11 @@ This release supersedes the close sequence above. During automatic handoff, prep
 - ROM Player requests a correlated emulator snapshot and waits for the SystemFS write. Failure blocks automatic close. Manual close permits explicit discard. check-handoff-close.js uses the runtime listener with a synthetic emulator. ROM binaries and battery saves are separate from snapshot confirmation.
 
 Remaining coverage includes native Craft projects with linked assets, real game engines, live provider accounts and resuming windows on a fresh Desktop. The server fixture and browser contexts do not establish physical-device parity.
+
+## App continuity in 2026.12.30.3
+
+- Craft checks for new activity and pending writes after flushing. LightCraft waits for queued library imports. Split native Chrome runs covered PSD save/reopen, library restoration, FilmCraft and EffectCraft snapshots and clean VectorCraft and DesignCraft launches. The five-engine run began before the final adapter edits. Separate checks exercised the late veto and immediate LightCraft import. External linked media, SolidCraft and multi-document project fidelity need additional fixtures.
+- Automatic handoff checks existing save exports in Quake, Diablo, Duke3D, DOOM and OpenRCT2. Save gameplay in the engine first. A failed export should hold the workspace open. These checks do not transfer live processes, shared engine databases or UT99 state.
+- The private CLI restores a valid non-hidden SystemFS working directory under /documents or the current home, falling back to home. No new command or process history is transferred. Linux displays system information. The browser marks a matching catalog bookmark for manual resume. This does not export arbitrary tabs, cookies or URLs.
+- Music Mini resumes an available private /music track on play. Previous unscoped selections are ignored. IPTV users must reconnect legacy sessions. A matching source can preselect a channel without autoplay. Plex retains server-side progress and Webamp object URLs are temporary.
+- Run scripts/check-workspace-continuity.js in disposable Chrome, and check-game-handoff.js and check-media-handoff.js with Node. Game/media tests use synthetic fixtures. Profile reload and preferences serialization do not certify two physical devices or real cloud accounts.

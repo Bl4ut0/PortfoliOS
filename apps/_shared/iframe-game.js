@@ -94,6 +94,20 @@ window.createIframeGameApp = (config) => {
             window.syncGameIframe?.(windowEl);
             window.showGameControls?.(windowEl);
         },
+        beforeClose: async (windowEl, context = {}) => {
+            if (!context.autoSave || !config.onSaveSync) return true;
+            const frame = windowEl.querySelector("iframe");
+            if (!frame?.src || frame.src === "about:blank") return true;
+            const owner = window.state.currentUserId;
+            const generation = openGeneration;
+            const src = frame.src;
+            if (!window.SystemFS) return false;
+            await config.onSaveSync(windowEl);
+            const current = () => owner === window.state.currentUserId && generation === openGeneration
+                && frame === windowEl.querySelector("iframe") && src === frame.src;
+            context.verifyBeforeClose?.(current);
+            return current();
+        },
         onClose: async (windowEl) => {
             cancelPendingOpen();
             releasePointerLock(windowEl);

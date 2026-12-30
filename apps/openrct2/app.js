@@ -2,7 +2,7 @@
     const APP_ID = "openrct2";
     const SAVE_DIR_NAME = "OpenRCT2";
     const SAVE_ROOT = "/Saved Games/OpenRCT2";
-    const RUNTIME_URL = "apps/openrct2/runtime/index.php?v=1.0.57";
+    const RUNTIME_URL = "apps/openrct2/runtime/index.php?v=2026.12.30.3";
     const EMBED_URL = `${RUNTIME_URL}&embed=1`;
     const LINKS = {
         github: "https://github.com/OpenRCT2/OpenRCT2",
@@ -140,10 +140,10 @@
                 if (data.source === "portfolio-openrct2-runtime"
                     && data.type === "openrct2-export-saves-result"
                     && data.requestId === requestId) {
-                    finish(data.files || []);
+                    finish(data.files);
                 }
             };
-            const timer = window.setTimeout(() => finish([]), 3000);
+            const timer = window.setTimeout(() => finish(null), 3000);
             window.addEventListener("message", onMessage);
             window.postMessageToIframe?.(iframe, {
                 source: "portfolio-openrct2-shell",
@@ -151,6 +151,7 @@
                 requestId
             });
         });
+        if (!Array.isArray(files) || !window.SystemFS) throw new Error("OpenRCT2 save export unavailable. Retry before switching.");
         await persistExportedGames(files);
     }
 
@@ -258,6 +259,15 @@
             window.syncGameIframe?.(windowEl);
             loadEmbeddedRuntime(windowEl);
             focusRuntime(windowEl);
+        },
+        beforeClose: async (windowEl, context = {}) => {
+            if (!context.autoSave) return true;
+            const generation = openGeneration;
+            const owner = window.state.currentUserId;
+            await exportSavedGames(windowEl);
+            const current = () => generation === openGeneration && owner === window.state.currentUserId;
+            context.verifyBeforeClose?.(current);
+            return current();
         },
         onClose: async (windowEl) => {
             openGeneration++;

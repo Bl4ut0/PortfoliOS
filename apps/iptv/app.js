@@ -22,7 +22,7 @@
     const HLS_SCRIPT = "apps/iptv/vendor/hls.min.js?v=1.6.15";
     const MPEGTS_SCRIPT = "apps/iptv/vendor/mpegts.js?v=1.8.0";
 
-    const appState = {
+    const initialState = () => ({
         uiEngine: "m3prism",
         sourceMode: "xtream",
         sourceType: "",
@@ -48,7 +48,35 @@
             lastEpgFailureAt: 0,
             lastEpgError: ""
         }
-    };
+    });
+    const appState = initialState();
+    let owner = null;
+
+    function selectionKey() {
+        return owner && owner === window.state?.currentUserId && window.isPrivateUser?.(owner)
+            ? window.getPreferencesKey("iptv_selection_v1", owner) : "";
+    }
+
+    // Keep stream URLs, credentials and provider-specific IDs out of preferences.
+    function rememberSelection() {
+        const key = selectionKey();
+        if (!key || !appState.selectedChannelId || !appState.profile) return;
+        window.Storage.local.set(key, JSON.stringify({
+            source: currentSourceFingerprint(),
+            channel: fingerprint(appState.selectedChannelId)
+        }));
+    }
+
+    function previousSelection() {
+        const key = selectionKey();
+        if (!key) return "";
+        try {
+            const saved = JSON.parse(window.Storage.local.get(key));
+            if (!saved?.source || saved.source !== currentSourceFingerprint()) return "";
+            const matches = appState.channels.filter(channel => fingerprint(channel.id) === saved.channel);
+            return matches.length === 1 ? matches[0].id : "";
+        } catch { return ""; }
+    }
 
     let rootEl = null;
     let videoEl = null;
@@ -547,8 +575,9 @@
     }
 
     function saveSession() {
+        if (!owner || owner !== window.state?.currentUserId) return;
         try {
-            window.sessionStorage?.setItem(SESSION_KEY, JSON.stringify({
+            window.sessionStorage?.setItem(SESSION_KEY + ":" + owner, JSON.stringify({
                 schemaVersion: SCHEMA_VERSION,
                 sourceType: appState.sourceType,
                 sourceLabel: appState.sourceLabel,
@@ -564,7 +593,7 @@
 
     function loadSession() {
         try {
-            const parsed = JSON.parse(window.sessionStorage?.getItem(SESSION_KEY) || "null");
+            const parsed = JSON.parse(window.sessionStorage?.getItem(SESSION_KEY + ":" + owner) || "null");
             return parsed?.schemaVersion === SCHEMA_VERSION ? parsed : null;
         } catch (error) {
             return null;
@@ -573,7 +602,7 @@
 
     function clearSession() {
         try {
-            window.sessionStorage?.removeItem(SESSION_KEY);
+            window.sessionStorage?.removeItem(SESSION_KEY + ":" + owner);
         } catch (error) {}
         appState.secrets = {};
     }
@@ -1114,7 +1143,7 @@
         }
         appState.categoryId = "all";
         appState.search = "";
-        appState.selectedChannelId = "";
+        appState.selectedChannelId = previousSelection();
         appState.guideDay = 0;
         appState.setupOpen = false;
         setSetupError("");
@@ -1547,6 +1576,7 @@
         playbackFallbackTried = false;
         const generation = playbackGeneration;
         appState.selectedChannelId = channel.id;
+        rememberSelection();
         appState.guideDay = 0;
         appState.mobileView = "player";
         renderShellState();
@@ -1582,6 +1612,7 @@
         abortPendingRequests();
         stopPlayback();
         clearSession();
+        if (selectionKey()) window.Storage.local.remove(selectionKey());
         await Promise.all([
             deleteStored(PROFILE_PATH),
             deleteStored(EPG_PATH),
@@ -1972,6 +2003,10 @@
         renderBody,
         onOpen: async (windowEl) => {
             const generation = ++mountGeneration;
+            owner = window.state.currentUserId;
+            // An unscoped legacy session cannot safely be attributed to a profile.
+            try { window.sessionStorage?.removeItem(SESSION_KEY); } catch {}
+            Object.assign(appState, initialState());
             rootEl = windowEl.querySelector("[data-iptv-root]");
             videoEl = windowEl.querySelector("[data-iptv-video]");
             unregisterAudio = window.registerAppAudioAdapter?.(APP_ID, { setVolume }) || null;
@@ -2018,6 +2053,8 @@
         },
         onMaximize: () => {},
         onClose: () => {
+            owner = null;
+            playlistFile = guideFile = null;
             mountGeneration++;
             abortPendingRequests();
             stopPlayback();
@@ -2040,6 +2077,7 @@
             unregisterAudio = null;
             rootEl = null;
             videoEl = null;
+            Object.assign(appState, initialState());
         },
         setVolume
     };

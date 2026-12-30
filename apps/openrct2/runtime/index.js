@@ -287,6 +287,7 @@ async function handleOpenRCT2ParentMessage(event)
         }
         catch (error)
         {
+            files = null;
             console.warn("OpenRCT2 save export failed", error);
         }
         postOpenRCT2ParentMessage({

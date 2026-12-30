@@ -1758,7 +1758,18 @@ async function runId(targetUser) {
 }
 
 // Filesystem logic implementations across the full SystemFS root
+// Only persist user document folders. Never synchronize commands or guest runtime state.
+let directoryRevision = 0;
+function portableDirectory(path, owner) {
+    return typeof path === "string" && path.length <= 1024 &&
+        (path === "/documents" || path.startsWith("/documents/") ||
+         path.startsWith("/home/" + owner + "/")) &&
+        !path.split("/").some(part => part.startsWith(".")) &&
+        window.SystemFS.normalizePath(path) === path;
+}
+
 async function runCd(pathStr) {
+    const owner = window.state?.currentUserId;
     let targetPath = pathStr;
     if (!targetPath) {
         targetPath = userDirMap[currentUser]?.home || (currentUser === "root" ? "/root" : `/home/${currentUser}`);
@@ -1778,7 +1789,14 @@ async function runCd(pathStr) {
         return `cd: not a directory: ${pathStr}`;
     }
 
+    if (owner !== window.state?.currentUserId) return "Workspace changed.";
+    directoryRevision++;
     currentDir = resolved;
+    if (currentUser === owner && window.isPrivateUser?.(owner)) {
+        const key = "bl4ut0_" + owner + "_TerminalDirectory";
+        if (portableDirectory(resolved, owner)) window.Storage.local.set(key, resolved);
+        else window.Storage.local.remove(key);
+    }
     updatePrompt();
 }
 
@@ -4455,10 +4473,13 @@ document.addEventListener("submit", (event) => {
 
 // Initialize CLI Session
 async function initCli() {
+    const revision = ++directoryRevision;
+    const owner = window.state?.currentUserId;
     try {
         const users = await loadUsers();
         await ensureUserHomeDirectories(users);
 
+        if (revision !== directoryRevision || owner !== window.state?.currentUserId) return;
         const systemUser = window.getCurrentUser ? window.getCurrentUser()?.id : null;
         if (systemUser === "bl4ut0") {
             currentUser = "bl4ut0";
@@ -4481,6 +4502,15 @@ async function initCli() {
             currentDir = "/home/guest";
         }
 
+        if (revision !== directoryRevision || owner !== window.state?.currentUserId) return;
+        if (currentUser === owner && window.isPrivateUser?.(owner)) {
+            const saved = window.Storage.local.get("bl4ut0_" + owner + "_TerminalDirectory");
+            if (portableDirectory(saved, owner)) {
+                const folder = await getFileRecord(saved).catch(() => null);
+                if (revision !== directoryRevision || owner !== window.state?.currentUserId) return;
+                if (folder?.isDirectory) currentDir = saved;
+            }
+        }
         updatePrompt();
         setupHistory();
     } catch (e) {

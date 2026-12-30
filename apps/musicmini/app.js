@@ -22,6 +22,10 @@
         "musicmini_active_tab_v1"
     ];
 
+    let owner = null;
+    let loadedPath = "";
+    let pendingSeek = 0;
+    let loadSequence = 0;
     let rootEl = null;
     let audioEl = null;
     let fileInputEl = null;
@@ -36,19 +40,17 @@
 
     const appState = {
         library: [],
-        currentPath: readStoredValue(STORE_KEYS.currentPath),
+        currentPath: "",
         filterText: "",
-        libraryView: ["albums", "artists", "songs"].includes(readStoredValue(STORE_KEYS.libraryView))
-            ? readStoredValue(STORE_KEYS.libraryView)
-            : "albums",
+        libraryView: "albums",
         notice: "",
         busy: false,
         busyLabel: "",
         isPlaying: false,
         duration: 0,
         currentTime: 0,
-        shuffle: readStoredBool(STORE_KEYS.shuffle, false),
-        repeat: readStoredBool(STORE_KEYS.repeat, false)
+        shuffle: false,
+        repeat: false
     };
 
     function escapeHtml(value) {
@@ -61,18 +63,41 @@
             .replace(/'/g, "&#039;");
     }
 
+    function preference(key) {
+        return owner && owner === window.state?.currentUserId && window.isPrivateUser?.(owner)
+            ? window.getPreferencesKey(key, owner) : "";
+    }
+
     function readStoredValue(key) {
-        try {
-            return localStorage.getItem(key) || "";
-        } catch (error) {
-            return "";
-        }
+        const scoped = preference(key);
+        return scoped ? window.Storage.local.get(scoped) || "" : "";
     }
 
     function writeStoredValue(key, value) {
+        const scoped = preference(key);
+        if (!scoped) return true;
+        if (key === STORE_KEYS.currentPath && value && !portableTrack(value)) return false;
+        return window.Storage.local.set(scoped, value);
+    }
+
+    function portableTrack(path) {
+        return typeof path === "string" && path.startsWith("/music/") &&
+            !/[?#:\\]/.test(path) && !path.split("/").some(part => part.startsWith("."));
+    }
+
+    function rememberPosition() {
+        if (!audioEl || !portableTrack(loadedPath) || loadedPath !== appState.currentPath) return true;
+        const seconds = audioEl.ended ? 0 : pendingSeek || audioEl.currentTime;
+        if (!Number.isFinite(seconds) || seconds < 0) return true;
+        return writeStoredValue("musicmini_resume_v1", JSON.stringify({path: loadedPath, seconds}));
+    }
+
+    function resumeSeconds(path) {
+        if (!portableTrack(path)) return 0;
         try {
-            localStorage.setItem(key, value);
-        } catch (error) {}
+            const saved = JSON.parse(readStoredValue("musicmini_resume_v1"));
+            return saved?.path === path && Number.isFinite(saved.seconds) && saved.seconds > 0 ? saved.seconds : 0;
+        } catch { return 0; }
     }
 
     function readStoredBool(key, fallback) {
@@ -694,6 +719,8 @@
     }
 
     function clearLoadedAudio() {
+        loadedPath = "";
+        pendingSeek = 0;
         if (audioEl) {
             audioEl.pause();
             audioEl.removeAttribute("src");
@@ -723,8 +750,12 @@
         if (!path || !audioEl) return;
 
         try {
+            const sequence = ++loadSequence;
             const { record, blob } = await readTrackBlob(path);
+            if (sequence !== loadSequence || !audioEl || owner !== window.state.currentUserId) return;
             clearLoadedAudio();
+            loadedPath = record.path;
+            pendingSeek = resumeSeconds(record.path);
             objectUrl = URL.createObjectURL(blob);
             audioEl.src = objectUrl;
             audioEl.load();
@@ -1541,6 +1572,8 @@
 
     function handleLoadedMetadata() {
         appState.duration = Number.isFinite(audioEl?.duration) ? audioEl.duration : 0;
+        if (pendingSeek > 0 && pendingSeek < appState.duration) audioEl.currentTime = pendingSeek;
+        pendingSeek = 0;
         renderNowPlaying();
         updateProgressUI();
     }
@@ -1558,6 +1591,7 @@
     }
 
     function handlePause() {
+        rememberPosition();
         appState.isPlaying = false;
         updateMediaSession(selectedTrack());
         renderLibrary();
@@ -1593,6 +1627,14 @@
         windowClass: "musicmini-window media-window",
         renderBody,
         onOpen: async (windowEl) => {
+            owner = window.state.currentUserId;
+            const view = readStoredValue(STORE_KEYS.libraryView);
+            Object.assign(appState, {
+                library: [], currentPath: readStoredValue(STORE_KEYS.currentPath), filterText: "",
+                libraryView: ["albums", "artists", "songs"].includes(view) ? view : "albums",
+                shuffle: readStoredBool(STORE_KEYS.shuffle, false), repeat: readStoredBool(STORE_KEYS.repeat, false),
+                notice: ""
+            });
             rootEl = windowEl.querySelector("[data-musicmini-root]");
             audioEl = windowEl.querySelector("[data-mm-audio]");
             fileInputEl = windowEl.querySelector("[data-mm-file-input]");
@@ -1628,7 +1670,14 @@
             await loadLibrary();
             rootEl?.querySelector("[data-mm-search], button")?.focus({ preventScroll: true });
         },
+        beforeClose: (_, context = {}) => {
+            if (appState.busy || owner !== window.state?.currentUserId) return false;
+            return !context.autoSave || rememberPosition();
+        },
         onClose: () => {
+            rememberPosition();
+            owner = null;
+            loadSequence++;
             libraryLoadGeneration++;
             rootEl?.removeEventListener("click", handleClick);
             rootEl?.removeEventListener("submit", handleSubmit);

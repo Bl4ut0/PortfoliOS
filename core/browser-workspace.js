@@ -342,12 +342,25 @@
             if (!checkPrivateWorkspaceAllowed()) return;
             if (lease) { message('Use the remote browser’s address bar, or end its session before choosing another destination.'); return; }
             const target = normalizeAddress(value); if (!target) return;
+            const chosen = bookmarks.find(b => normalizeAddress(b.url) === target);
+            if (chosen && profile() === owner && window.isPrivateUser?.(owner)) {
+                window.Storage.local.set(bookmarkKey, chosen.id);
+                renderBookmarks(chosen.id);
+            }
             address.value = target;
             if (selected === 'browserjs') { openRelay(); return; }
             showChooser();
             update(); address.focus({ preventScroll: true });
         }
-        find('[data-web-bookmarks]').innerHTML = (window.browserBookmarks || []).filter(b => normalizeAddress(b.url) && (!window.isVisibleForCurrentUser || window.isVisibleForCurrentUser(b.systemId))).map(b => `<button type="button" data-web-bookmark="${esc(b.url)}">${esc(b.label)}</button>`).join('');
+        // Only catalog IDs travel. Never persist arbitrary addresses or reconnect a remote session.
+        const bookmarkKey = "bl4ut0_" + owner + "_LastBrowserBookmark";
+        const bookmarks = (window.browserBookmarks || []).filter(b => normalizeAddress(b.url) && (!window.isVisibleForCurrentUser || window.isVisibleForCurrentUser(b.systemId)));
+        function renderBookmarks(last) {
+            find('[data-web-bookmarks]').innerHTML = bookmarks.map(b =>
+                `<button type="button" data-web-bookmark="${esc(b.url)}">${b.id === last ? 'Resume: ' : ''}${esc(b.label)}</button>`
+            ).join('');
+        }
+        renderBookmarks(window.isPrivateUser?.(owner) ? window.Storage.local.get(bookmarkKey) : null);
         const controller = {
             navigate, stop, openSettings: () => { showChooser(true); update(); void refreshStatus(); }, refreshStatus: () => selected === 'hyperbeam' ? refreshStatus() : Promise.resolve(), pause: reason => (lease || busy) ? stop(reason) : Promise.resolve(), get disposed() { return disposed; },
             snapshot: () => ({ address: normalizeAddress(address.value) || '', provider: selected }),

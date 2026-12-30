@@ -15,8 +15,21 @@
  async function save(){if(!dirty)return;const revision=changes;const data=await snapshot();await rpc('save',{snapshot:data});lastCheckpoint=Date.now();if(revision===changes)dirty=false;}
  let changes=0;const nativePut=IDBObjectStore.prototype.put,nativeDelete=IDBObjectStore.prototype.delete,nativeClear=IDBObjectStore.prototype.clear;
  function changed(store){if(restoring||store.name!=='files'||store.transaction.db.name!=='lightcraft'||watched.has(store.transaction))return;watched.add(store.transaction);store.transaction.addEventListener('complete',()=>{dirty=true;changes++;clearTimeout(timer);timer=setTimeout(()=>{serial=serial.then(save).catch(error=>parent.postMessage({type:'craft:failed-save',error:error.message},origin));},Math.max(2000,30000-(Date.now()-lastCheckpoint)));},{once:true});}
- for(const [name,native] of [['put',nativePut],['delete',nativeDelete],['clear',nativeClear]])IDBObjectStore.prototype[name]=function(...args){changed(this);return native.apply(this,args);};
- window.lightLibraryFlush=async()=>{clearTimeout(timer);await serial;await save();};
+ for(const [name,native] of [['add',IDBObjectStore.prototype.add],['put',nativePut],['delete',nativeDelete],['clear',nativeClear]])IDBObjectStore.prototype[name]=function(...args){changed(this);return native.apply(this,args);};
+ window.lightLibraryFlush=async()=>{
+  clearTimeout(timer);
+  await serial;
+  // A readonly transaction waits behind imports already writing library files.
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction('files','readonly');
+   tx.objectStore('files').count();
+   tx.oncomplete=resolve;
+   tx.onabort=()=>reject(tx.error || new Error('Library checkpoint interrupted.'));
+  });
+  clearTimeout(timer);
+  await save();
+  if(dirty)throw new Error('Library changed while saving. Retry the handoff.');
+ };
  window.craftStorageReady=(async()=>{
   const data=await rpc('load');db=await request();
   if(data){if(data.version!==1||!Array.isArray(data.files)||data.files.length>20000)throw new Error('Invalid LightCraft checkpoint.');let size=0;const entries=data.files.map(f=>{if(typeof f.key!=='string'||f.key.length>2048||typeof f.data!=='string')throw new Error('Invalid library entry.');const bytes=decode(f.data);size+=bytes.length;if(size>MAX)throw new Error('Library checkpoint too large.');return [f.key,bytes];});await new Promise((resolve,reject)=>{const tx=db.transaction('files','readwrite'),store=tx.objectStore('files');for(const [key,value] of entries)store.put(value,key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});for(const [key,value] of Object.entries(data.settings||{}))if(typeof value==='string')localStorage.setItem(key,value);}

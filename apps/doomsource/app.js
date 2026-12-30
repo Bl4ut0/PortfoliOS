@@ -98,7 +98,7 @@
     }
 
     /** Write a single save file to SystemFS */
-    async function writeSaveToSystemFS(filename, buffer) {
+    async function writeSaveToSystemFS(filename, buffer, strict = false) {
         try {
             await ensureSaveDir();
             const basename = filename.replace(/^.*[/\\]/, "");
@@ -108,6 +108,7 @@
             await window.SystemFS.writeFile(path, basename, DOOM_SAVE_DIR, blob, blob.size, "application/octet-stream", false);
             console.log("PortfoliOS: DOOM save successfully written →", path, "size:", blob.size);
         } catch (err) {
+            if (strict) throw err;
             console.error("PortfoliOS: Failed to write DOOM save", filename, err);
         }
     }
@@ -180,10 +181,11 @@
     }
 
     /** Sync all save files from Emscripten FS back to SystemFS (called on close) */
-    async function syncAllSavesToSystemFS() {
+    async function syncAllSavesToSystemFS(strict = false) {
         if (!doomInstance) return;
         try {
             const FS = doomInstance.FS || window.Module?.FS;
+            if (!FS && strict) throw new Error("DOOM save storage unavailable.");
             if (!FS) return;
 
             // Scan typical save paths for .dsg files
@@ -200,7 +202,7 @@
 
             for (const dir of searchDirs) {
                 let entries;
-                try { entries = FS.readdir(dir); } catch (e) { continue; }
+                try { entries = FS.readdir(dir); } catch (e) { if (strict && dir === "/") throw e; continue; }
                 for (const entry of entries) {
                     if (entry === "." || entry === "..") continue;
                     // PrBoom save files end in .dsg
@@ -210,9 +212,10 @@
                     try {
                         const data = FS.readFile(dir + "/" + entry);
                         if (data && data.length > 0) {
-                            await writeSaveToSystemFS(entry, data);
+                            await writeSaveToSystemFS(entry, data, strict);
                         }
                     } catch (e) {
+                        if (strict) throw e;
                         console.warn("PortfoliOS: Could not read save file from FS", dir + "/" + entry, e);
                     }
                 }
@@ -221,6 +224,7 @@
                 console.log(`PortfoliOS: Final DOOM save sync complete — ${savedNames.size} file(s).`);
             }
         } catch (err) {
+            if (strict) throw err;
             console.error("PortfoliOS: Final DOOM save sync failed", err);
         }
     }
@@ -750,6 +754,15 @@
             } else {
                 return startDoomLoad();
             }
+        },
+        beforeClose: async (windowEl, context = {}) => {
+            if (!context.autoSave || !doomInstance) return true;
+            const instance = doomInstance;
+            const owner = window.state.currentUserId;
+            await syncAllSavesToSystemFS(true);
+            const current = () => instance === doomInstance && owner === window.state.currentUserId;
+            context.verifyBeforeClose?.(current);
+            return current();
         },
         onClose: (windowEl) => {
             return cleanupDoomGame();

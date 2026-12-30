@@ -6,6 +6,7 @@
     function mount(root) {
       const owner = window.state.currentUserId, abort = new AbortController(), frame = root.querySelector('iframe');
       const paths = new Map(), failures = new Map(), requests = new Map();
+      let revision = 0;
       let alive = true, ready = false, busy = 0, writes = Promise.resolve(), timer, flushing = false, interacted = false, closeConfirmed = false;
       const current = () => alive && owner === window.state.currentUserId;
       const assert = () => { if (!current()) throw new Error('The workspace has changed.'); };
@@ -54,6 +55,7 @@
       window.addEventListener('message',event=>{
         if(!current() || event.source!==frame.contentWindow || event.origin!=='null') return;
         const m=event.data;if(!m || typeof m!=='object') return;
+        if (['craft:activity','craft:opened','craft:failed-save','craft:library-save','craft:drop','craft:request-open'].includes(m.type)) revision++;
         if(config.id==='lightcraft' && ['craft:library-load','craft:library-save'].includes(m.type) && typeof m.id==='string' && m.id.length<=64){
           action(async()=>{try{let snapshot=null;const path='/documents/LightCraft/library-checkpoint.json';if(m.type==='craft:library-save'){const bytes=JSON.stringify(m.snapshot);if(bytes.length>64*1024*1024)throw new Error('Library checkpoint exceeds 64 MiB.');await SystemFS.ensureDirectory('/documents/LightCraft');assert();const result=await SecurityKernel.importFile({path,name:'library-checkpoint.json',parent:'/documents/LightCraft',data:bytes,size:new Blob([bytes]).size,type:'application/json',source:'lightcraft-library'});assert();if(result.status!=='accepted')throw new Error('Library checkpoint quarantined.');}else{const file=await SystemFS.readFile(path);assert();if(file){if(file.size>64*1024*1024)throw new Error('Library checkpoint too large.');snapshot=JSON.parse(await new Blob([file.data]).text());}}send('library-result',{id:m.id,snapshot});}catch(error){if(current())send('library-result',{id:m.id,error:error.message});throw error;}})();
         }
@@ -116,7 +118,14 @@
               say('Save all open documents and close '+config.title+' before retrying handoff.');
               return false;
             }
-            closeConfirmed=await new Promise(resolve=>{const panel=document.createElement('div');panel.className='craft-close-confirm';panel.innerHTML='<p>The active document has been saved. Save any other open documents before closing this editor.</p><button type="button" data-keep>Keep editing</button><button type="button" data-close>All documents saved  -  close</button>';root.querySelector('.craft-host').append(panel);panel.querySelector('[data-keep]').onclick=()=>{panel.remove();resolve(false);};panel.querySelector('[data-close]').onclick=()=>{panel.remove();resolve(true);};});return closeConfirmed;}return true;}catch(error){say(error.message);return false;}finally{flushing=false;}
+            closeConfirmed=await new Promise(resolve=>{const panel=document.createElement('div');panel.className='craft-close-confirm';panel.innerHTML='<p>The active document has been saved. Save any other open documents before closing this editor.</p><button type="button" data-keep>Keep editing</button><button type="button" data-close>All documents saved  -  close</button>';root.querySelector('.craft-host').append(panel);panel.querySelector('[data-keep]').onclick=()=>{panel.remove();resolve(false);};panel.querySelector('[data-close]').onclick=()=>{panel.remove();resolve(true);};});return closeConfirmed;}
+          if (context.autoSave) {
+            const savedRevision = revision, drained = writes;
+            const safe = () => current() && !busy && !failures.size && revision === savedRevision && writes === drained;
+            if (!safe()) return false;
+            context.verifyBeforeClose?.(safe);
+          }
+          return true;}catch(error){say(error.message);return false;}finally{flushing=false;}
         },
         close(){alive=false;clearTimeout(timer);abort.abort();for(const r of requests.values()){clearTimeout(r.timeout);r.reject(new Error('Editor closed.'));}requests.clear();frame.remove();sessions.delete(root);}
       });

@@ -1,33 +1,20 @@
 (function() {
     async function syncDukeSavesToSystemFS(windowEl) {
         const iframe = windowEl.querySelector("iframe");
-        if (!iframe || !iframe.contentWindow || !iframe.contentWindow.dukeFs) return;
+        if (!iframe?.contentWindow?.dukeFs) throw new Error("Duke3D storage is not ready. Retry after loading.");
 
         const fs = iframe.contentWindow.dukeFs;
-        if (!fs.fs || typeof fs.fs.readdir !== "function" || typeof fs.fs.readFile !== "function") return;
+        if (!fs.fs || typeof fs.fs.readdir !== "function" || typeof fs.fs.readFile !== "function") throw new Error("Duke3D storage is unavailable.");
 
-        let filesList = [];
-        try {
-            filesList = fs.fs.readdir("/");
-        } catch (e) {
-            console.error("Failed to read Duke virtual directory:", e);
-            return;
-        }
-
+        const filesList = fs.fs.readdir("/");
         const saveFiles = filesList.filter(name => /\.gdm$/i.test(name));
         if (!saveFiles.length) return;
 
         const saveDir = await window.SystemFS.ensureSavedGameDirectory("Duke3D");
 
         for (const fileName of saveFiles) {
-            let data;
-            try {
-                data = fs.fs.readFile(fileName); // Returns Uint8Array
-            } catch (e) {
-                console.error(`Failed to read Duke save ${fileName}:`, e);
-                continue;
-            }
-
+            const data = fs.fs.readFile(fileName);
+            if (!data?.length) throw new Error("Unable to read Duke3D save " + fileName);
             const blob = new Blob([data], { type: "application/octet-stream" });
             await window.SystemFS.writeFile(
                 `${saveDir}/${fileName}`,
