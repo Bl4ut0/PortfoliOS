@@ -203,7 +203,7 @@
                     </div>
                 </div>
             </div>
-            <footer class="session-lock-footer"><button type="button" data-session-cancel ${window.state?.sessionChosen ? "" : "hidden"}>Return to workspace</button><button type="button" data-session-experience><span class="session-action-symbol" aria-hidden="true">←</span> Change experience</button><button type="button" data-session-theme><i class="fa-solid fa-palette" aria-hidden="true"></i> Theme</button><span>${symbol("lock")} Your personal workspace</span></footer>
+            <footer class="session-lock-footer">${window.state?.sessionChosen ? '<button type="button" data-session-cancel><span class="session-action-symbol" aria-hidden="true">←</span> Return to workspace</button>' : '<button type="button" data-session-experience><span class="session-action-symbol" aria-hidden="true">←</span> Back</button>'}<span>${symbol("lock")} Your personal workspace</span></footer>
         `;
 
         const mobile = overlay.dataset.experience === 'mobile';
@@ -258,36 +258,38 @@
         const complete = async () => {
             window.GDriveSync?.closeReconnectPrompt?.();
             if (window.GDriveSync) window.GDriveSync.pendingReconnectReason = null;
+            const updateLoadingStatus = (msg) => {
+                const authStatus = overlay.querySelector('[data-auth-status]');
+                if (authStatus) {
+                    authStatus.hidden = !msg;
+                    authStatus.textContent = msg || '';
+                }
+                const sessionError = overlay.querySelector('[data-session-error]');
+                if (sessionError && !msg) sessionError.hidden = true;
+            };
             try {
+                // Keep the sign-in screen up as the single loading view until private session
+                // reconciliation and workspace mounting are both complete.
+                if (window.PrivateSessions?.required()) {
+                    updateLoadingStatus('Connecting to your private workspace…');
+                    await window.prepareSessionStorage?.();
+                    await window.PrivateSessions.enter({ onStatus: updateLoadingStatus });
+                }
+                updateLoadingStatus('Preparing your workspace…');
                 await window.startSelectedWorkspace?.();
+                window.state.sessionChosen = true;
+                window.closeSessionChooser();
+                window.GDriveSync?.closeReconnectPrompt?.();
+                if (window.GDriveSync) window.GDriveSync.pendingReconnectReason = null;
             } catch (error) {
                 window.state.sessionChosen = false;
-                throw error;
-            }
-            window.closeSessionChooser();
-            window.GDriveSync?.closeReconnectPrompt?.();
-            if (window.GDriveSync) window.GDriveSync.pendingReconnectReason = null;
-
-            if (window.PrivateSessions?.required()) {
-                try {
-                    await window.PrivateSessions.enter();
-                    window.state.sessionChosen = true;
-                    if (window.GDriveSync) window.GDriveSync.pendingReconnectReason = null;
-                    window.GDriveSync?.closeReconnectPrompt?.();
-                } catch (error) {
-                    window.state.sessionChosen = false;
-                    window.openSessionChooser();
-                    const errEl = document.querySelector("[data-session-error]");
-                    if (errEl) {
-                        errEl.hidden = false;
-                        errEl.textContent = error?.message || "Your workspace could not be opened. Please try again.";
-                    }
-                    throw error;
+                updateLoadingStatus('');
+                const errEl = overlay.querySelector('[data-auth-error]') || overlay.querySelector('[data-session-error]');
+                if (errEl) {
+                    errEl.hidden = false;
+                    errEl.textContent = error?.message || "Your workspace could not be opened. Please try again.";
                 }
-            } else {
-                window.state.sessionChosen = true;
-                if (window.GDriveSync) window.GDriveSync.pendingReconnectReason = null;
-                window.GDriveSync?.closeReconnectPrompt?.();
+                throw error;
             }
         };
 

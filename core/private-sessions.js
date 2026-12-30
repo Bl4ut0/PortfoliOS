@@ -179,14 +179,20 @@
             }
             throw new Error('Empty files use the normal upload path.');
         },
-        async enter() {
+        async enter(options = {}) {
             if(!this.required())return;
             await this.pendingLocalSave;await this.ensureTabIdentity();
             if(this.owned && this.ready && this.owner===window.state.currentUserId){await this.assert();return;}
             let value=await this.request('claim');
             if(!value.owned) value=await this.chooseTakeover();
             this.adopt(value);
-            const text=this.show('Opening private workspace…');
+            const onStatus = typeof options?.onStatus === 'function' ? options.onStatus : null;
+            const text = onStatus ? null : this.show('Opening private workspace…');
+            const setStatus = (msg) => {
+                if (onStatus) onStatus(msg);
+                else if (text) text.textContent = msg;
+            };
+            if (onStatus) onStatus('Opening private workspace…');
             try {
                 await window.savePreferencesToFilesystem?.({strict:true});
                 const criticalPaths = [
@@ -196,11 +202,11 @@
                 ];
                 await GDriveSync.sync((done,total,path)=>{
                     const name = path ? path.split('/').pop() : '';
-                    text.textContent = name ? 'Loading: ' + name : 'Preparing workspace…';
+                    setStatus(name ? 'Loading: ' + name : 'Preparing workspace…');
                 }, { live: true, paths: criticalPaths, silent: true });
                 await window.loadPreferencesFromFilesystem?.();
-                this.ready=true;this.hide();
-            } catch(error) {this.ready=false;this.hide();throw error;}
+                this.ready=true;if (!onStatus) this.hide();
+            } catch(error) {this.ready=false;if (!onStatus) this.hide();throw error;}
 
             // Seamlessly live-load remaining personal files in the background without blocking the UI
             setTimeout(() => {
